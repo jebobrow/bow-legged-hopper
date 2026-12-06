@@ -1,0 +1,15 @@
+# simulation output
+runs/
+*.npz
+!ServoMachine/doc/bows/shapes.npz
+__pycache__/
+*.pyc
+.pytest_cache/
+# LaTeX build files
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz

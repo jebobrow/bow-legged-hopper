@@ -1,0 +1,264 @@
+% Build: pdflatex BowDesign.tex (twice)
+\documentclass[11pt]{article}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath,graphicx,booktabs,siunitx,enumitem,xcolor}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black,citecolor=blue!50!black]{hyperref}
+\setlist{nosep,leftmargin=*}
+\title{Designing the bow springs of ServoMachine}
+\author{James E. Bobrow and Claude (Anthropic)\\ \small From the ServoMachine simulation}
+\date{5 November 2026}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+The two bows are the robot's leg spring. This note explains, with the
+simulation's own numbers, how to choose their material, thickness and width,
+why a bow spring is thin and wide, what ``several strips side by side'' means,
+and how to make the ends and clamps so the bows last. In short: the hop needs a
+certain bending stiffness, and the bow's sharpest bend in a landing limits how
+thick it may be; the width then follows. One piece of unidirectional carbon
+about \SI{0.040}{in} thick and 3/4~in wide per bow does both.
+\end{abstract}
+
+\section{Which way is ``thick'' and which way is ``wide''}
+
+Each bow is a flat strip, like a ribbon, bent into an arc in the robot's
+side plane (the $x$--$z$ plane, Fig.~\ref{fig:orient}). The strip's
+\emph{thickness} $t$ lies in that plane: it is the short dimension you see when
+you look at the robot from the side. The \emph{width} $w$ runs across the robot
+($y$), so seen from the front each bow looks like a band 3/4~in wide.
+
+The bow only flexes the easy way, through its thickness: the arc bulges in and
+out in the side plane. Bending the hard way (across its width) would need
+$(w/t)^2\approx 350$ times more force, which is why a wide strip is also stiff
+against sideways shoves and against twisting the foot.
+
+\begin{figure}[h]\centering
+\includegraphics[width=\linewidth]{fig/orientation.pdf}
+\caption{(a) The leg: two bows, each a ribbon \SI{0.75}{in} wide (along $y$)
+and \SI{0.040}{in} thick, bent in the side plane between the block and the foot.
+(b) Cut across one bow: the width lies across the robot, the thickness in the
+bow plane. The bow bends about the dashed line (its neutral axis).}
+\label{fig:orient}
+\end{figure}
+
+\section{What the bow does in a landing}
+
+Figure~\ref{fig:shape}(a) shows one bow unloaded and at the bottom of a
+\SI{9}{in} hop in the simulation: the leg shortens from \SI{18}{in} to about
+\SI{14.2}{in} and both bows bulge further out. Panel (b) shows how sharply each
+part of the bow is bent, as \emph{curvature} $\kappa=1/R$ ($R$ the local radius
+of the bend).
+
+\begin{itemize}
+\item \textbf{Unloaded}, the bow is a circular arc of radius \SI{12.2}{in}
+($\kappa_0 = \SI{3.2}{m^{-1}}$). A straight strip is simply bent into that arc.
+\item \textbf{At the bottom of a hop}, the middle of the bow is bent almost three
+times as sharply, $\kappa\approx\SI{9}{m^{-1}}$ (\SI{10}{m^{-1}} in a hard
+\SI{12}{in} drop). That is where the bow works hardest.
+\item \textbf{Near both clamps} the bow bends the \emph{other} way at the bottom of a
+hop (an S-bend), because the clamps hold the ends at a fixed angle. The bend
+there is smaller than in the middle, but it flips direction every hop, which is
+hard on the clamp (Sec.~\ref{sec:clamp}).
+\end{itemize}
+
+\begin{figure}[h]\centering
+\includegraphics[width=\linewidth]{fig/shape_curvature.pdf}
+\caption{(a) Bow shape from the side, unloaded and at the bottom of a \SI{9}{in}
+hop (simulation, block frame). (b) Curvature along one bow; the right axis gives
+the strain at the surface of a \SI{0.040}{in} strip.}
+\label{fig:shape}
+\end{figure}
+
+\section{Why the thickness is limited: strain}
+
+When a strip bends, its outside surface stretches and its inside surface is
+squeezed; the middle (neutral axis) does neither (Fig.~\ref{fig:strain}). The
+stretch, or \emph{strain} $\varepsilon$, grows straight out from the middle and
+is largest at the surfaces:
+\begin{equation}
+  \varepsilon_{\max} = \kappa\,\frac{t}{2}.
+\end{equation}
+For a given bend, a thicker strip is strained more. With $\kappa=\SI{10}{m^{-1}}$
+(hard landing) and $t=\SI{0.040}{in}=\SI{1.02}{mm}$,
+$\varepsilon_{\max}=0.51\%$. A strip twice as thick would see 1.0\%, about where
+unidirectional carbon starts to break in compression. This is the whole reason
+bow springs are thin: the bend is set by the leg's geometry and stroke, so the
+only way to keep the strain down is a thin strip.
+
+How much strain is safe for thousands of hops is not known exactly. A
+fibreglass spring maker recommends design stresses that work out to about 0.3\%
+(very many cycles) to 0.5\% (fewer cycles) for their glass
+\cite{composiflex}. For carbon, about 0.5\% at the hardest landing is a sensible
+start, to be checked on the bench (Sec.~\ref{sec:test}).
+
+\begin{figure}[h]\centering
+\includegraphics[width=0.95\linewidth]{fig/strain.pdf}
+\caption{(a) A bent strip: the outside stretches, the inside is squeezed.
+(b) The strain grows linearly from zero at the middle to $\pm\kappa t/2$ at the
+surfaces.}
+\label{fig:strain}
+\end{figure}
+
+\section{Why the width then follows: stiffness}
+
+The hop needs a certain leg spring. In the simulation that is a bending
+stiffness of about $EI=\SI{0.22}{N.m^2}$ per bow (the whole leg then measures
+about \SI{850}{N/m} at small loads). For a rectangular strip
+\begin{equation}
+  EI = E\,\frac{w\,t^3}{12},
+\end{equation}
+with $E$ the material's modulus. The thickness counts \emph{cubed}, the width
+only once. So once the strain limit has fixed $t$, the width that gives the
+right spring is
+\begin{equation}
+  w = \frac{12\,EI}{E\,t^3}.
+\end{equation}
+A thin strip needs to be wide. Halving the thickness needs eight times the
+width; going from \SI{0.040}{in} to \SI{0.050}{in} halves it.
+Figure~\ref{fig:chart} plots this for carbon and for bow fibreglass, with the
+strain limits drawn as vertical lines.
+
+\begin{figure}[h]\centering
+\includegraphics[width=0.85\linewidth]{fig/design_chart.pdf}
+\caption{Width per bow that gives the hop spring, against thickness, for
+pultruded carbon and bow fibreglass. Vertical lines: thickness at which a hard
+landing strains the surface 0.4, 0.5 or 0.6\%. Points: the options in
+Table~\ref{tab:opt}.}
+\label{fig:chart}
+\end{figure}
+
+\begin{table}[h]\centering\small
+\caption{Options for one bow with the same spring ($EI\approx\SI{0.22}{N.m^2}$).
+Strain at the hardest simulated landing ($\kappa=\SI{10}{m^{-1}}$).}
+\label{tab:opt}
+\begin{tabular}{llll}\toprule
+Material, thickness & Width & Strain & Notes\\\midrule
+Carbon, 0.032 in & 1.46 in & 0.41\% & 5 DragonPlate $0.310\times0.032$ strips side by side \cite{dp}\\
+\textbf{Carbon, 0.040 in} & \textbf{0.75 in} & \textbf{0.51\%} & the simulation now ($2\times3/8$ in)\\
+Carbon, 0.050 in & 0.38 in & 0.64\% & narrow, strained harder\\
+Fibreglass, 0.040 in & 2.5 in & 0.51\% & wider than useful\\
+Fibreglass, 0.050 in & 1.3 in & 0.64\% & cut from Gordon Glass $0.050\times1.5$ in \cite{gordon}\\\bottomrule
+\end{tabular}
+\end{table}
+
+Fibreglass is what archery bows and the CMU Bow Leg Hopper use
+\cite{bowleg,patent}: tough, cheap and forgiving of nicks. Its modulus is about
+a third of carbon's, so at the same thickness it must be about three times as
+wide. For this leg carbon is the better fit; fibreglass becomes attractive if
+carbon bows keep cracking.
+
+\section{Several strips: side by side, not stacked}\label{sec:strips}
+
+Stiffness simply adds when strips sit \emph{side by side}, edge to edge
+(Fig.~\ref{fig:strips}a): they all bend about the same neutral axis, nothing has
+to slide, and five \SI{0.310}{in} strips behave like one \SI{1.55}{in} strip.
+Whether their edges are glued or not makes no difference to the hop spring.
+They are held only by the two end clamps (and, if wanted, a few light clips or a
+thin epoxy line along the edges to stop them fanning out).
+
+Strips \emph{stacked} on top of each other are different. If they can slip
+(Fig.~\ref{fig:strips}b), the stiffness still adds, but the layers rub against
+each other every hop. If they cannot slip, because they are glued or both ends
+are clamped tight (Fig.~\ref{fig:strips}c), the stack acts as one strip five
+times as thick: 25 times stiffer than intended and five times the strain. That
+is why stacking is to be avoided here. (Truck leaf springs stack leaves, but
+they are clamped in the middle only, so the leaf ends can slide.)
+
+The simplest is \textbf{one piece per bow}: no edges to align, an even clamp,
+and the CMU patent notes that a one-piece leg carries shear better than a glued
+laminate \cite{patent}.
+
+\begin{figure}[h]\centering
+\includegraphics[width=\linewidth]{fig/sidebyside.pdf}
+\caption{Cross-sections of five strips. (a) Side by side: one neutral axis.
+(b) Stacked and free to slip: same stiffness as (a), but the layers rub.
+(c) Stacked and locked together: one thick strip.}
+\label{fig:strips}
+\end{figure}
+
+\section{Tapering the width}
+
+With a constant width, the bending moment (and so the strain change in a
+landing) is large in the middle and near the clamps and small about \SI{4}{in}
+from each end, where the bow changes from its S-bend to its main arc
+(Fig.~\ref{fig:taper}). A spring is used best when every part is strained about
+the same, so bow makers and the CMU leg \cite{patent} make the strip widest
+where the moment is largest. For this bow that means wide in the middle and at
+the clamps, narrower in between. It saves a few grams and evens out the strain,
+but it is a refinement: a constant 3/4~in strip is a good first build. A
+taper is cut from wider stock with a bandsaw and sanded smooth.
+
+\begin{figure}[h]\centering
+\includegraphics[width=0.85\linewidth]{fig/taper.pdf}
+\caption{Top: bending added in a landing along a constant-width bow (this is
+the moment divided by $EI$). Bottom: a width profile that follows it, against
+today's constant 3/4~in width (not yet simulated).}
+\label{fig:taper}
+\end{figure}
+
+\section{Clamps and ends}\label{sec:clamp}
+
+The bend at the clamps flips direction every hop (Fig.~\ref{fig:shape}b), and
+a sharp clamp edge concentrates it on one line across the strip. That is where
+composite springs usually crack. Practice from spring makers and bowyers
+(Fig.~\ref{fig:clamp}):
+\begin{itemize}
+\item bond the strip into the clamp with epoxy over about \SI{1}{in}, and hold it
+mechanically as well;
+\item round or flare the clamp's inner edge, so the strip leaves the clamp
+gradually;
+\item put a thin wear pad (about \SI{0.030}{in} phenolic) between strip and clamp
+\cite{composiflex};
+\item no holes through the strip where it flexes; screws only beside the strip or
+through the clamped length;
+\item sand cut edges smooth, round the corners slightly and seal them (cracks
+start at edge nicks);
+\item protect the foot clamp and lower bows with a rubber bumper for falls.
+\end{itemize}
+
+\begin{figure}[h]\centering
+\includegraphics[width=\linewidth]{fig/clamp.pdf}
+\caption{Clamping a bow end. Left: a sharp clamp corner and a hole through the
+strip, both crack starters. Right: bonded, rounded lips, thin wear pads.}
+\label{fig:clamp}
+\end{figure}
+
+\section{Build and test}\label{sec:test}
+\begin{enumerate}
+\item Make \textbf{one} bow with its two clamps.
+\item Measure its stiffness: load the foot with weights (or press it on a
+bathroom scale) and measure the shortening. The simulation gives about
+\SI{850}{N/m} for the two-bow leg at small loads, so one bow about half.
+\item Squeeze it through the full stroke (about \SI{3.5}{in}) a few thousand
+times and look for whitening, cracks or the strip creeping in a clamp.
+\item Then make the second bow and put the numbers into \texttt{robot.json};
+after any leg change run the four refits listed in the ServoMachine README.
+\end{enumerate}
+
+\section{What the simulation does not show}
+\begin{itemize}
+\item The simulated bows bend only in their own plane; sideways bending and twist
+are not modelled, so the sideways gain of a wider bow is not in the test results.
+\item The strain numbers come from the bending of 16 rigid segments; the true peak
+can be a little higher between joints and at the clamp edges.
+\item A tapered bow is not simulated yet.
+\end{itemize}
+
+\begin{thebibliography}{9}
+\bibitem{bowleg} Brown, B. and Zeglin, G., \emph{The Bow Leg Hopping Robot},
+ICRA 1998; Bow Leg Hopper pictures,
+\url{https://www.cs.cmu.edu/~garthz/research/bowleg/Planar_Bow_Leg/pictures.html}.
+\bibitem{patent} Brown, H.B., Zeglin, G. and Nourbakhsh, I.R., US Patent 7,270,589, 2007,
+\emph{Resilient leg design for hopping running and walking machines}
+(unidirectional fibreglass as used in archery bows; sinusoidal width taper;
+expired), \url{https://patents.google.com/patent/US7270589}.
+\bibitem{composiflex} Composiflex, \emph{Spring properties} (design stresses,
+wear pads), \url{https://www.redseal.com/s/COMPOSIFLEXSpringProperties2019.pdf}.
+\bibitem{gordon} Gordon Glass bow laminations, 0.040 or 0.050 in thick,
+1.5--2 in wide, 72 in long,
+\url{https://bigjimsbowcompany.com/product/gordon-glass-clear-black}.
+\bibitem{dp} DragonPlate carbon strips,
+\url{https://dragonplate.com/carbon-fiber-strip/}.
+\end{thebibliography}
+\end{document}

@@ -1,0 +1,213 @@
+\documentclass[11pt]{article}
+\usepackage[margin=0.9in]{geometry}
+\usepackage{amsmath,graphicx,booktabs,hyperref}
+\hypersetup{colorlinks=true,linkcolor=blue,urlcolor=blue}
+\title{FlipMachine: a bow-leg hopper that does a back flip}
+\author{James E. Bobrow and Claude (Anthropic)\\ \small Simulation study of design E}
+\date{November 2026}
+\begin{document}
+\maketitle
+
+\begin{abstract}
+FlipMachine is the hopping robot of the HopBot project with one change: the balance arm becomes
+two masses on a shared shaft that can turn without limit. Turning the masses a full turn in flight
+gives the body net rotation even though its angular momentum cannot change. Combined with spin
+built up over two arm-pumped stances, that is enough for a full back flip from in-place hopping.
+In simulation the robot flips about $355^\circ$ and lands on its foot. The balance controller then catches
+the landing and the robot keeps hopping. This document gives the physics, the controller, and what
+was needed to make it work with a real motor (T-Motor MN4004, 2S, 10:1 belt).
+All results are from MuJoCo with ideal sensing.
+\end{abstract}
+
+\section{The machine (design E)}
+\begin{figure}[h]
+\centering\includegraphics[width=0.92\textwidth]{fig/design_e_sketch.png}
+\caption{Design E, to scale. The bows, the two curved outriggers and both hop strings all lie in the
+bow plane. The flip masses hang 2 in to each side of it and sweep the shaded circle when they turn.}
+\label{fig:sketch}
+\end{figure}
+
+\begin{itemize}\itemsep0pt
+\item \textbf{Body:} a 1.0 lb upper block ($3\times3\times2$ in) holding the battery, the electronics,
+  the pitch drive, the roll servo and the string servo.
+\item \textbf{Leg:} two carbon bow strips, each a stack of five $0.166\times0.040$ in strips. The span is 18 in
+  (20.5 in tall), the bulge is 4 in, and the tops are 3 in apart. A 0.5 in rubber foot.
+\item \textbf{Flip masses:} two 0.25 lb masses on 8 in rods, 2 in to each side of the bow plane, on one
+  pitch shaft at the block's bottom face. A roll hinge tilts the pair sideways (a parallelogram on the
+  real robot). The pitch shaft turns continuously, so the masses can make full turns.
+\item \textbf{Hop string:} curved outriggers run in the bow plane from the bow top ends to tips
+  3.9 in out and 7 in down. A string runs from one tip through a foot eyelet to the other tip. The
+  string servo winds it in flight and lets it unwind in stance, which pumps energy into the hop.
+\item The whole robot weighs 1.66 lb. Its pitch inertia about the centre of mass is
+  $I\approx0.0116$ kg\,m$^2$, almost the same at every mass angle.
+\end{itemize}
+Keeping the strings and outriggers in the bow plane leaves the sides free, so the turning masses
+never meet them. With the old side struts any link from the block to the outside crossed the
+masses' path. In the hopping tests (refit stance map) design E stayed up in 12/12 standard drops,
+18/20 hard drops, 13/16 shove sequences and 22/24 travel runs, hopping 9.7 in. At large roll
+($\sim25^\circ$) a mass can touch a bow or string. This happened in 3 of 72 runs, and $\pm3.5$ in
+spacing removes it.
+
+\section{Physics of the flip}
+\subsection{Why the masses must make full turns}
+In flight the angular momentum $L$ about the centre of mass is fixed. For the body angle $\theta$ and the
+mass angle $\varphi$ relative to the body (planar, pitch),
+\begin{equation}
+L = I(\varphi)\,\dot\theta + I_c(\varphi)\,\dot\varphi ,
+\qquad I_c(\varphi) \approx \mu\ell^2 + \mu\ell d\cos\varphi ,
+\end{equation}
+where $\mu=m_a m_b/(m_a+m_b)$ is the reduced mass of masses and body, $\ell$ the rod length to the
+masses' centre and $d$ the pivot's offset from the body's own centre of mass. With $L=0$ the body turns by
+\begin{equation}
+\Delta\theta = -\int \frac{I_c(\varphi)}{I(\varphi)}\,d\varphi .
+\end{equation}
+The integrand depends only on $\varphi$, so swinging the masses out and back returns the body to
+where it started. That is why the normal balance arm can only move the body temporarily. A
+\emph{full turn} keeps its effect. Over one turn the $\cos\varphi$ term averages out, giving
+$\Delta\theta \approx -2\pi\mu\ell^2/I$. For FlipMachine ($m_a=0.236$ kg, $m_b=0.516$ kg,
+$\ell\approx0.2$ m) that is about $200^\circ$ of body turn per turn of the masses, opposite to the masses.
+The sim measures about $207^\circ$.
+
+\subsection{Flip budget}
+The body turn in the flip flight (liftoff to touchdown, time $T\approx 2v_z/g$) is
+\begin{equation}
+\Delta\theta_{\text{flip}} = \theta_{\text{lo}} + \frac{L\,T}{I} + \Delta\theta_{\text{masses}} .
+\end{equation}
+In the nominal FlipMachine flip the robot leaves the ground tilted $\theta_{\text{lo}}=18^\circ$ with
+$L=0.059$ N\,m\,s and $v_z=2.04$ m/s ($T=0.42$ s). Spin gives $LT/I\approx122^\circ$, and turning the
+masses about $-355^\circ$ relative to the body supplies the remaining $\approx215^\circ$, for a total of
+about $355^\circ$. Without the masses a flip would need
+$L v_z \approx \pi g I \approx 0.36$ N\,m\,s\,m/s,
+about three times what two stances can build. With them the stances only need to supply about a third
+of the turn.
+
+\subsection{Where the spin comes from}
+The foot is a point and the leg cannot apply torque about it, so the only way to get spin at liftoff
+is to lean during stance. The arm does that: a throw of the masses during stance shifts the centre of mass
+over the foot, and the ground force then acts off the centre of mass. The program uses three flights
+and two stances:
+\begin{enumerate}\itemsep0pt
+\item \textbf{F0} (from a normal level hop): masses to $b_0$. \textbf{S1}: throw $c_1=-19^\circ$, string wind $w_0$.
+\item \textbf{F1}: masses to $b_1=-12^\circ$. \textbf{S2}: throw $c_2=+24^\circ$, string wind $w_1$. This gives
+  liftoff tilt $18^\circ$ and $L=0.059$.
+\item \textbf{F2} (flip flight): the masses turn $e\approx-355^\circ$ over 0.27 s and finish before touchdown.
+\item \textbf{S3}: land at $\approx355^\circ$ and hand over to the balance controller (Section~\ref{sec:catch}).
+\end{enumerate}
+The 19 program numbers (angles, timings, winds) were found by differential evolution
+(\texttt{flip/search3.py}). It minimised landing tilt, landing off the foot, and the arm still turning at
+touchdown, with the pitch drive limited to the MN4004 torque--speed curve.
+
+\begin{figure}[h]
+\centering\includegraphics[width=\textwidth]{fig/flip_strip.png}
+\caption{Flip from hopping (MN4004 drive). Top row: the two pumped stances. Bottom row: the flip
+flight, landing at about $356^\circ$, and the catch hops.}
+\end{figure}
+
+\section{Control}
+\subsection{Making the program closed loop}
+An open-loop program is too sensitive to small start errors. Even with the closed-loop maps below, a
+0.05 m/s error in hop speed still moves the landing by up to $10^\circ$. At three decision points the controller measures the state
+$x=[\text{tilt}, L, v_{\text{along}}, v_z, \text{arm angle}, t_r, \text{arm rate}]$ and re-chooses the next
+settings:
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Decision & when & settings it chooses \\ \midrule
+D0 & 0.05 s into F0 & $b_0, c_1, w_0$ \\
+D1 & 0.05 s into F1 & $b_1, c_2, w_1$ \\
+D2 & 0.05 s into F2 & $e$ (the final mass angle in the flip) \\
+\bottomrule
+\end{tabular}
+\end{center}
+Each decision uses a linear map $y = W[x,u,1]$ from state and settings to the next phase's outcome $y$
+(the liftoff state, or for D2 the landing angle). The maps are fitted by least squares with outlier
+trimming on 3000--3400 simulated runs:
+\begin{itemize}\itemsep0pt
+\item random program changes from random start errors;
+\item three closed-loop rounds with added noise;
+\item starts out of real hopping.
+\end{itemize}
+At run time the controller solves for the settings $u$ that bring $y$ to the nominal targets, with a small
+penalty on changing $u$. When starting from hopping only D1 and D2 are used.
+
+\subsection{Catching the landing}\label{sec:catch}
+At touchdown after the flip the robot still spins fast ($S_{td}\approx55\times10^{-3}$ N\,m\,s) and
+leans $5$--$10^\circ$. The normal balance controller (CM placement) gets a catch mode for this. It is
+active when $|S_{td}|>25\times10^{-3}$. A cubic model, fitted on 2400 replayed landing stances, predicts
+the liftoff spin, lean and arm angle from [lean, arm angle, arm rate, $S_{td}$, sweep $D$]. The
+controller picks the stance sweep $D$ (up to $\pm75^\circ$) so the liftoff spin will take the lean out in the
+next flight. Two more settings were needed:
+\begin{itemize}\itemsep0pt
+\item \textbf{Bigger arm limits for the hops after the flip:} up to $40^\circ$ of stance sweep and
+  $35^\circ$ at touchdown, instead of 22 and 25. The catch stops the spin but leaves about
+  $12^\circ$ of lean at 1.3 m/s, and the normal limits cannot recover from that. On design E the
+  masses swing outside the bow plane, so the bigger swings hit nothing.
+\item \textbf{Landing aim:} D2 aims the landing at $355^\circ$. The catch only works in a narrow window
+  of landing angles, and $355^\circ$ suits this program; for the earlier 1200\,deg/s program it was $349^\circ$.
+\end{itemize}
+
+\subsection{The real motor}
+The pitch drive needs about 3 N\,m and 1200 deg/s at the shaft. The MN4004 on 2S with a 10:1 belt
+at the driver's 8 A gives 2.3 N\,m up to 500 deg/s, 1.8 at 750, 0.9 at 1000 and 0 at 1260 deg/s.
+With that motor the first program still flipped, but the masses were still turning at landing and every
+catch failed. The search was rerun inside the MN4004 curve. The new program turns the masses more
+slowly (0.27 s instead of 0.16 s) and throws harder in the first stance. All maps and the catch model
+were then refitted.
+
+A flip tuned to one motor is sensitive to how that motor really performs. So a second \emph{motor-adaptive}
+fit was made: the measured arm rate is added to the map inputs, and every training run uses a motor
+whose torque and speed are each randomly off by up to $\pm15\%$.
+
+\section{Results}
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+Test (flip lands and robot keeps hopping 5 s) & exact-motor fit & motor-adaptive fit \\ \midrule
+11 starts (errors, from hopping), exact motor & 10/11 & 7/11 \\
+Flip from hopping at 9--11 in hop height & 7/20 & -- \\
+11 starts $\times$ 9 motors (torque, speed $\pm12\%$) & 26/99 & \textbf{52/99} \\
+\bottomrule
+\end{tabular}
+\end{center}
+On the older 20-case test (start errors, starts from hopping) the exact-motor fit passed 16 of its 18
+distinct cases. With the larger linear motor (2.94 N\,m stall, 1200 deg/s no load) the standard test passed 15/20. With
+that motor, dropping stall torque to 2.3 N\,m without refitting failed every case.
+
+\paragraph{What did not help.}
+\begin{itemize}\itemsep0pt
+\item \textbf{An extra trim hop to set the hop speed exactly:} it set the speed within 0.006 m/s, but
+  survival fell from 13/20 to 8/20. The extra hop changes tilt and spin, and the catch window is narrow.
+\item \textbf{Holding the arm still during a trim hop:} tilt errors grew tenfold.
+\item \textbf{Deciding D2 later (0.15 s):} 43/99 instead of 52/99.
+\end{itemize}
+
+\paragraph{Where it stands.}
+The flip itself is reliable: it lands within a few degrees in every case tested. The limit is the
+landing catch. It works for landings within a few degrees of the aim, and its model gets about six
+times worse when the motor varies. For hardware, bench-measure the pitch drive's torque--speed curve,
+put it in \texttt{MOTOR\_CURVE}, and run \texttt{flip/refit\_all.sh}, about 1.5 hours. Keep the adaptive fit as a
+fallback for battery sag and heat.
+
+\paragraph{Assumptions and known gaps.}
+\begin{itemize}\itemsep0pt
+\item Ideal sensing: the true tilt, spin and speeds are known.
+\item The leg is rigid sideways.
+\item The strings are frictionless.
+\item The roll servo is modelled with 2.94 N\,m stall and 1200 deg/s no-load (the flip runs only use roll to balance).
+\item The flip runs use a 2.0 cm string horn (the hopping tests 2.4 cm).
+\item The masses and rods do not collide with the leg in the sim; clearance was checked separately.
+\item The motor is the curve above, with no current dynamics or belt stretch.
+\end{itemize}
+
+\section{Files}
+\begin{tabular}{ll}
+\texttt{config/flip\_defaults.py} & all FlipMachine settings (string layout, motor curve, catch) \\
+\texttt{scripts/flip\_demo.py} & watch a flip in the MuJoCo viewer \\
+\texttt{flip/seq.py, seqctl.py} & flip program, decision maps and policy \\
+\texttt{flip/use\_fit.py} & switch between \texttt{exact\_motor} and \texttt{adaptive} fits \\
+\texttt{flip/refit\_all.sh} & refit maps and catch for a new motor or robot \\
+\texttt{flip/evalM.py, hopstarts.py} & the tests above \\
+\texttt{control/cm\_placement.py} & balance controller with the catch mode \\
+videos (see README) & flip at 1/1 and 1/4 speed; hopping with shoves \\
+\end{tabular}
+\end{document}

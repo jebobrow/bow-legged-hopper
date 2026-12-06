@@ -1,0 +1,9 @@
+{
+  "description": "Hop height control with the string (control/string_pump.py). The winding servo hardware is in robot.json (string section).",
+  "hop_height_in": 10.0,
+  "hop_height_note": "Target foot clearance at the top of each hop.",
+  "start_horn_deg": 40.0,
+  "ki_deg_per_in": 1.5,
+  "kp_deg_per_in": 2.0,
+  "gains_note": "PI on the last flight's highest foot clearance: each hop the wind changes by ki x (target - apex) and gets an extra kp x (target - apex), in deg of horn per inch of height error, limited to 0..max_horn_deg."
+}

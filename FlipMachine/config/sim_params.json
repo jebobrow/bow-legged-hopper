@@ -1,0 +1,13 @@
+{
+  "description": "Drop-test settings. Heights are foot clearance in inches (0 = foot just touching, bows unloaded).",
+  "timestep_s": 0.0001,
+  "drop_height_in": 9.0,
+  "duration_s": 8.0,
+  "initial_lean_deg": [
+    2.0,
+    1.0
+  ],
+  "initial_lean_note": "Lean at release in degrees, toward +X (in the bows' plane) and toward +Y (across the bows).",
+  "viewer_speed": 0.25,
+  "viewer_speed_note": "1.0 is real time. Ground contact lasts well under 0.1 s, so slow motion shows the bow deformation."
+}

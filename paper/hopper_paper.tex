@@ -1,0 +1,850 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,bm,graphicx,booktabs,array,xcolor,caption,enumitem}
+\usepackage{siunitx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,calc,patterns,decorations.pathmorphing}
+\usepackage[hidelinks]{hyperref}
+\sisetup{per-mode=symbol,detect-all}
+\captionsetup{font=small,labelfont=bf}
+\newcommand{\vect}[1]{\bm{#1}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\cross}{\times}
+\definecolor{bowc}{RGB}{217,140,38}
+\definecolor{armc}{RGB}{64,115,217}
+\definecolor{tipc}{RGB}{217,51,51}
+\definecolor{strc}{RGB}{255,115,0}
+
+\title{A Bow-Leg Hopper:\\ Models, Controllers and Simulation,\\ with a Back-Flipping Variant}
+\author{James E. Bobrow$^{*}$ and Claude (Anthropic)}
+\date{\small Draft, December 2026}
+
+\begin{document}
+\maketitle
+{\renewcommand{\thefootnote}{*}\footnotetext{Professor Emeritus, Department of Mechanical and Aerospace
+Engineering, University of California, Irvine.}}
+
+\begin{abstract}
+We describe a small one-legged hopping robot with no hip joint. A 1\,lb body stands on a leg made
+of two bowed carbon strips. A 0.5\,lb mass on an 8\,in balance arm is mounted on a two-axis gimbal
+under the body, pointing down between the bows; two hobby servos swing it. Swinging the arm in flight tilts the body, and the tilt at
+touchdown sets where the foot lands relative to the center of mass, which is how the robot balances
+and steers. A third servo winds a string through the foot in flight to load the bows and lets it go
+on the ground, pumping energy into each hop. We give the leg model, the flight dynamics in closed
+form (tail effectiveness, foot--CM geometry, and the yaw turn produced by arm loops), a hobby-servo
+model, and a controller that solves for the touchdown arm angle in closed form and corrects the
+stance with a linear map fitted in simulation. In MuJoCo, with the controller seeing only an IMU and its own servo
+commands, the robot stays up in all 12 standard drops, 18 of 20 harder drops and all 24 travel runs. A variant replaces the arm with two masses on a continuously
+turning shaft; turning them a full revolution in flight lets the robot do a back flip from in-place
+hopping. The flip lands within a few degrees; catching the landing works in 10 of 11 nominal cases
+but only about half the time when the motor is off by up to 12\%. Parts cost about \$260 for the
+hopper. None of this has been built yet.
+\end{abstract}
+
+%=====================================================================
+\section{Introduction}
+%=====================================================================
+Since Raibert's hopping machines \cite{raibert1984,raibert1986}, a one-legged hopper has been the
+standard small problem in dynamic balance: the robot is only ever balanced on average, and it
+balances by choosing where to put its foot \cite{sayyad2007}. Raibert's machines aimed the leg with
+a hip actuator. This robot has none. The leg is fixed to the body, so the only way to aim it is to
+tilt the whole body in flight, and the only way to tilt the body is to swing a mass, because angular
+momentum is conserved in the air.
+
+The robot (Fig.~\ref{fig:side}) is called ServoMachine in the code. Its parts are:
+\begin{itemize}[nosep]
+\item a $3\times3\times2$\,in, 1.0\,lb upper block holding the battery, electronics and servos;
+\item a leg of two bowed carbon strips, 18\,in from top to foot, meeting at a small rubber foot;
+\item a 0.5\,lb mass on an 8\,in balance arm, mounted on a two-axis gimbal on the block's bottom
+  face so that it points down between the bows, and driven by two hobby servos;
+\item a string that runs from one outrigger, down through an eyelet at the foot and up to the other
+  outrigger, wound by a third servo.
+\end{itemize}
+The cycle is simple. Right after liftoff the string servo winds the string, shortening the leg and
+storing energy in the bows. About 0.07\,s after liftoff the controller has measured how the body is
+turning, and from then on it repeatedly solves for the arm angle at touchdown that will put the foot
+where it should be. At touchdown it picks an arm sweep for the stance and unwinds the string, which
+is now slack because the landing has already compressed the leg. Typical hops are 8--9\,in high,
+with a 0.13\,s stance and a 0.42\,s flight.
+
+FlipMachine (Section~\ref{sec:flip}) is the same robot with the arm replaced by two masses on a shaft
+that can turn without limit, driven by a small brushless motor. Turning the masses one full
+revolution in flight turns the body by about $200^\circ$; with spin built up over two pumped stances,
+that is enough for a back flip.
+
+Everything in this note is from simulation, and all numbers come from the scripts and configuration
+files in the accompanying repository (Section~\ref{sec:files}).
+
+%=====================================================================
+\section{Related work}
+%=====================================================================
+\paragraph{Hoppers and foot placement.} Raibert's 3D hopper \cite{raibert1984} and book
+\cite{raibert1986} introduced the neutral point: land the foot $vT_s/2$ ahead of the center of mass,
+plus a correction for speed error, and the stance leaves speed unchanged. Sayyad, Seth and Seshu
+\cite{sayyad2007} review single-legged hoppers. Our foot target is Raibert's rule. The walking
+counterpart is the capture point of Pratt et al.\ \cite{pratt2006}. Spring--mass (SLIP) studies
+refine where to put the foot: Seyfarth, Geyer and Herr \cite{seyfarth2003} showed that swinging the
+leg backward late in flight makes running self-stabilizing, and Wu and Geyer \cite{wu2013} derived a
+time-based deadbeat rule for 3D running and steering.
+
+\paragraph{Bow legs.} Brown and Zeglin's Bow Leg Hopper \cite{brown1998,zeglin1998} used a bowed
+fiberglass leg that stores energy efficiently, loaded the bow in flight with a thrust actuator and
+released it in stance, and aimed the leg with a hip. Our leg uses two carbon bows, and our string
+does the bow-loading job without a clutch because it goes slack on the ground.
+
+\paragraph{No hip: aiming the leg by body attitude.} Salto-1P \cite{haldane2017} has no hip; Yim and
+Fearing \cite{yim2018} set its touchdown leg angle by controlling body attitude with an inertial
+tail (pitch) and two propellers (roll, yaw), with touchdown angles from polynomials fitted to
+simulated stances, and later added stance-phase balance for precise landing \cite{yim2020}. The
+Penn Jerboa \cite{de2015jerboa} uses a tail to turn the body and to pump the leg. Pro-OMEGA2
+\cite{zhang2026} combines a Raibert-style leg with propellers for attitude. Here a single
+two-axis balance arm does all the attitude work, and the touchdown arm angle comes from a closed-form flight
+relation rather than a fitted map.
+
+\paragraph{Tails and zero-momentum turning.} Libby et al.\ \cite{libby2012} and Chang-Siu et al.\
+\cite{changsiu2011} showed how a tail controls body pitch in the air and defined the tail
+effectiveness we use. That a body can turn with zero angular momentum by moving its parts around a
+closed path is the falling-cat result of Kane and Scher \cite{kane1969}; our arm-loop yaw
+(Section~\ref{sec:yawflight}) and FlipMachine's full-turn masses are both instances of it.
+
+\paragraph{Simulation.} We use MuJoCo \cite{todorov2012,todorov2014,mujocodoc}.
+
+%=====================================================================
+\section{The robot}
+%=====================================================================
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=0.38cm,y=0.38cm,>=Stealth]
+  % ground
+  \fill[pattern=north east lines,pattern color=black!50] (-9,-0.5) rectangle (9,-1.2);
+  \draw[thick] (-9,-0.5) -- (9,-0.5);
+  % bows
+  \draw[bowc,line width=1.6pt] (-1.500,18.000) -- (-2.162,17.228) -- (-2.757,16.404) -- (-3.282,15.534) -- (-3.732,14.622) -- (-4.105,13.676) -- (-4.398,12.703) -- (-4.609,11.708) -- (-4.736,10.699) -- (-4.778,9.684) -- (-4.736,8.668) -- (-4.610,7.659) -- (-4.399,6.664) -- (-4.107,5.691) -- (-3.735,4.745) -- (-3.285,3.833) -- (-2.761,2.962) -- (-2.166,2.138) -- (-1.504,1.366) -- (-0.781,0.651) -- (0.000,0.000);
+  \draw[bowc,line width=1.6pt] (1.500,18.000) -- (2.162,17.228) -- (2.757,16.404) -- (3.282,15.534) -- (3.732,14.622) -- (4.105,13.676) -- (4.398,12.703) -- (4.609,11.708) -- (4.736,10.699) -- (4.778,9.684) -- (4.736,8.668) -- (4.610,7.659) -- (4.399,6.664) -- (4.107,5.691) -- (3.735,4.745) -- (3.285,3.833) -- (2.761,2.962) -- (2.166,2.138) -- (1.504,1.366) -- (0.781,0.651) -- (0.000,0.000);
+  % foot
+  \fill[black!80] (0,0) circle (0.5);
+  % upper mass
+  \draw[fill=black!15,thick] (-1.5,18) rectangle (1.5,20);
+  \draw[black!60] (-1.5,19) -- (-3.2,19) node[left,font=\small,black] {upper mass};
+  % arm (drawn swung by a few degrees)
+  \coordinate (P) at (0,18);
+  \coordinate (T) at ($(P)+(-0.84,-7.96)$);
+  \draw[armc,line width=1.4pt] (P) -- (T);
+  \fill[tipc] (T) circle (0.55);
+  \fill[black] (P) circle (0.18);
+  \draw[densely dashed,black!50] (P) -- ++(0,-8.6);
+  \draw[->,black!70] ($(P)+(0,-6.0)$) arc[start angle=-90,end angle=-96,radius=6.0];
+  \node[left,font=\small] at ($(P)+(-0.55,-6.5)$) {$\alpha$};
+  % body frame
+  \coordinate (O) at (0,18);
+  \draw[->,thick] (O) -- ++(5.5,0) node[right] {$x$ (along bows)};
+  \draw[->,thick] (2.9,20) -- ++(0,2.6) node[above] {$z$};
+  \draw[black!60] (0.2,17.8) -- (4.6,16.7) node[right,font=\small,black] {$O$, gimbal $P$};
+  % world frame
+  \draw[->,thick] (-8.4,-0.5) -- ++(2.5,0) node[below] {$X$};
+  \draw[->,thick] (-8.4,-0.5) -- ++(0,2.5) node[left] {$Z$};
+  % CM
+  \coordinate (G) at (0,15.49);
+  \draw[fill=white] (G) circle (0.35);
+  \fill (G) -- ++(0.35,0) arc[start angle=0,end angle=90,radius=0.35] -- cycle;
+  \fill (G) -- ++(-0.35,0) arc[start angle=180,end angle=270,radius=0.35] -- cycle;
+  \node[right,font=\small] at ($(G)+(0.4,0)$) {$G$};
+  % dimensions
+  \draw[<->] (8.0,0) -- (8.0,18) node[midway,right,font=\small,align=left] {span\\ \SI{18}{in}};
+  \draw[<->] (-1.5,22.1) -- (1.5,22.1) node[midway,above,font=\small] {\SI{3}{in}};
+  \draw[black!40] (-1.5,20.1) -- (-1.5,22.3) (1.5,20.1) -- (1.5,22.3);
+  \draw[<->] (-6.8,-0.5) -- (-6.8,20) node[midway,left,font=\small] {\SI{20.5}{in}};
+  \draw[<->] (-4.778,9.684) -- (-0.81,9.684);
+  \node[font=\small,below] at (-2.8,9.68) {bulge};
+  \draw[<->,armc] (5.8,18) -- (5.8,10) node[midway,right,font=\small] {\SI{8}{in}};
+  \draw[black!40] (1.6,18) -- (6.0,18);
+  \node[font=\small,right] at (0.5,0.0) {foot $F$};
+  \node[font=\small,bowc,right] at (4.6,5) {bow};
+  \node[font=\small,tipc,right] at ($(T)+(0.6,0)$) {tip \SI{0.5}{lb}};
+\end{tikzpicture}
+\caption{Side view, in the bows' plane (body $x$--$z$), drawn to scale with
+the leg unloaded and the foot just touching the ground. $O$ is the body
+origin, at the middle of the upper mass's bottom face; the arm's gimbal $P$
+is there too. $F$ is the foot center, $G$ the robot's center of mass
+(\SI{0.393}{m} above $F$, \SI{64}{mm} below $P$). The arm hinge angle $\alpha$ is positive when the tip swings toward
+$-x$ (drawn: a few degrees). The hop string and its outriggers, which lie in this same plane, are
+not drawn (see Fig.~\ref{fig:designe}).}
+\label{fig:side}
+\end{figure}
+
+\paragraph{Frames.} The world frame has $Z$ up. The body frame is fixed to the upper block with its
+origin $O$ at the middle of the bottom face, which is also the gimbal pivot $P$; $x$ lies in the
+bows' plane, $y$ across it, $z$ up. The heading frame is level and turned about $Z$ by the body's
+heading $\psi$; the controller works in it. The body's lean $\vect\theta=(\theta_x,\theta_y)$ is how
+far its $z$ axis tips toward the heading frame's $+x$ and $+y$.
+
+\paragraph{Arm angles.} The gimbal's outer hinge rolls the arm by $\beta$ about body $x$ and the
+inner hinge swings it by $\alpha$ about the rolled $y$ axis. The arm direction is
+$(-\sin\alpha,\ \sin\beta\cos\alpha,\ -\cos\beta\cos\alpha)$. We define the arm deflection
+$\vect a=(\alpha,-\beta)$, which points opposite to the tip's sideways displacement on both axes;
+with this sign the flight relations below have the same form on both axes.
+
+\begin{table}[t]
+\centering\small
+\caption{Robot parameters (\code{config/robot.json}); derived values are computed from the MuJoCo
+model at start-up.}\label{tab:params}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{6.4cm}>{\raggedright\arraybackslash}p{6.6cm}@{}}
+\toprule
+Quantity & Value\\
+\midrule
+Overall height, leg unloaded & 20.5\,in\\
+Upper block & 1.0\,lb (0.454\,kg), $3\times3\times2$\,in\\
+Arm: length, tip mass & 8\,in (gimbal to tip), 0.5\,lb\\
+Bow strips & $2\times$ $0.375\times0.040$\,in pultruded T700 carbon per bow; $E=134$\,GPa\\
+Bow span, bulge, top spread & 18\,in, 4\,in, 3\,in\\
+Foot & 0.5\,in radius rubber pad, $\mu=1.5$, twist friction 1\,mm\\
+String outriggers & in the bows' plane, tips at $(\pm3.9,\,0,\,-7.0)$\,in\\
+String servo & 2\,cm horn, wind $\le80^\circ$\\
+\midrule
+Total mass $M$ & 0.752\,kg (1.66\,lb)\\
+CM height above foot $L_c$ & 0.393\,m\\
+Inertia about CM (bows rigid) & $\operatorname{diag}(11.25,\,11.43,\,0.824)\times10^{-3}$\,kg\,m$^2$\\
+Tail effectiveness $\varepsilon_x,\ \varepsilon_y$ & 0.568, 0.577\\
+CM shift per radian of arm, $c_a$ & 0.0625\,m/rad\\
+Arm inertia seen by the servo in flight, $I_{\rm eff}$ & $2.86\times10^{-3}$\,kg\,m$^2$\\
+Leg stiffness, vertical (small load) & about 850\,N/m, softening with load\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%=====================================================================
+\section{Models}\label{sec:models}
+%=====================================================================
+\subsection{The bow leg}\label{sec:leg}
+Each bow is, unloaded, a circular arc from its top attachment at $(\pm w/2,0)$ to the foot center
+$(0,-s)$, bulging outward by the sagitta $b$. With $w=3$\,in, $s=18$\,in and $b=4$\,in, the chord is
+$c=\sqrt{s^2+(w/2)^2}=0.4588$\,m, the radius $R_b=(c^2/4+b^2)/(2b)=0.3098$\,m and the strip length
+$L_{\rm arc}=2R_b\arcsin(c/2R_b)=0.5166$\,m.
+
+A strip bent to curvature $\kappa$ carries the moment $M_b=EI(\kappa-\kappa_0)$, $\kappa_0=1/R_b$
+\cite{gere2012}. With two $0.375\times0.040$\,in strips side by side,
+$EI=E(2w_s)t^3/12=0.223$\,N\,m$^2$ per bow. The simulation splits each bow into $n=16$ rigid
+segments of length $\ell_s=L_{\rm arc}/n$ joined by hinges about body $y$, each a torsional spring
+\begin{equation}
+k_h = EI/\ell_s = 6.92\ \text{N\,m/rad}
+\end{equation}
+whose rest angle is the as-built angle, plus a damper $c_h=\tau_{\rm loss}k_h$ with
+$\tau_{\rm loss}=0.2$\,ms (a guess to be fitted to a drop test). One bow ends rigidly in the foot; the
+other is pinned to the foot at two points, which closes the loop. The bows bend only in their own
+plane; across it the model leg is rigid. The measured leg stiffness is about 850\,N/m vertically at
+small load, softening to 740\,N/m at 10\,N, and 38\,N/m for the foot moving along $x$. Hopping
+9\,in, the ground force peaks near 42\,N (5.7 times the weight) and the leg shortens by up to 94\,mm.
+
+\paragraph{Choosing the strips.} The sharpest bend in a hard landing is about $\kappa=10$\,m$^{-1}$, so
+the surface strain is $\kappa t/2$, 0.51\% for a 0.040\,in strip. That is a sensible limit for carbon
+(a fiberglass spring maker recommends 0.3--0.5\% for glass). With $t$ fixed by strain, the
+width follows from the required $EI$, $w=12EI/(Et^3)$: 0.75\,in of 0.040\,in carbon per bow,
+as two 3/8\,in strips side by side.
+
+\subsection{Flight: the CM is ballistic}\label{sec:flight}
+In the air only gravity acts, so the CM moves on a parabola whatever the joints do, and the horizontal
+velocity $\vect v$ is fixed. The arm cannot change it; it can only move the foot relative to the
+CM. With foot clearance $h_f$ and vertical CM velocity $v_z$, the time to touchdown is
+\begin{equation}\label{eq:tr}
+t_r = \bigl(v_z+\sqrt{v_z^2+2g\,h_f}\bigr)/g .
+\end{equation}
+
+\subsection{Flight: body and arm as two rigid bodies}
+Treat the leg as rigid in flight (the bows ring after liftoff, but weigh only 34\,g). The robot is
+then a body (mass $m_b$, CM $G_b$, inertia $I_b$) and an arm (mass $m_a$, CM $G_a$ a distance
+$\ell$ below the pivot, inertia $I_a$) joined at the gimbal (Fig.~\ref{fig:twobody}). Let $h$ be the
+pivot's height above $G_b$ and $D=\ell-h$. With the reduced mass $\mu=m_bm_a/(m_b+m_a)$, the angular
+momentum about the system CM on one axis is, to first order in the angles \cite{kane1985},
+\begin{equation}\label{eq:H}
+H = \underbrace{(I_b+I_a+\mu D^2)}_{I}\,\dot\theta + \underbrace{(I_a+\mu\ell D)}_{I\varepsilon}\,\dot\alpha ,
+\qquad
+\boxed{\ \varepsilon=\frac{I_a+\mu\ell D}{I}\ }
+\end{equation}
+where $\theta$ is the body lean and $\varepsilon$ is the tail effectiveness
+\cite{libby2012,changsiu2011}. $H$ is constant in flight, so with $\sigma=H/I$,
+\begin{equation}\label{eq:conserve}
+\vect\theta(t)+\varepsilon\,\vect a(t) = \vect\theta(t_0)+\varepsilon\,\vect a(t_0) + \vect\sigma\,(t-t_0)
+\end{equation}
+on both axes. We call $\vect\sigma$ the spin: the turning the arm is not causing. For this robot
+$m_a=0.2359$\,kg, $m_b=0.5157$\,kg, $\ell=0.1993$\,m, $h=1.9$\,mm, $I=11.43\times10^{-3}$\,kg\,m$^2$,
+giving $\varepsilon=0.568$; the code computes it independently from MuJoCo's mass matrix as the body
+rate per unit arm rate and gets 0.5678.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[scale=0.95,>=Stealth]
+  % body axis tilted by theta = 15 deg toward +x; arm absolute angle phi = 35 deg (tip toward -x)
+  \coordinate (Gb) at (0,0);
+  \coordinate (P)  at ($(Gb)+(75:1.6)$);
+  \coordinate (F)  at ($(Gb)+(255:4.2)$);
+  \coordinate (Ga) at ($(P)+(235:3.4)$);
+  \coordinate (Tip) at ($(P)+(235:4.0)$);
+  \draw[line width=7pt,black!20,line cap=round] (F) -- (P);
+  \draw[densely dashed,black!45] (Gb) -- ++(90:2.4);
+  \draw[densely dashed,black!45] (P) -- ++(255:3.6);
+  \draw[armc,line width=1.6pt] (P) -- (Tip);
+  \fill[tipc] (Tip) circle (0.2);
+  \fill (P) circle (0.07);
+  \node[right] at ($(P)+(1.0,0.05)$) {$P$ (gimbal pivot)};
+  \draw[black!40] ($(P)+(0.1,0)$) -- ($(P)+(1.0,0)$);
+  \draw[fill=white] (Gb) circle (0.11);
+  \node[right] at ($(Gb)+(1.0,-0.05)$) {$G_b$ (body CM)};
+  \draw[black!40] ($(Gb)+(0.12,0)$) -- ($(Gb)+(1.0,0)$);
+  \draw[fill=white] (Ga) circle (0.11);
+  \node[left] at ($(Ga)+(-0.15,0)$) {$G_a$ (arm CM)};
+  \fill (F) circle (0.13);
+  \node[right] at ($(F)+(1.0,0)$) {$F$ (foot)};
+  \draw[black!40] ($(F)+(0.15,0)$) -- ($(F)+(1.0,0)$);
+  % angles
+  \draw[->] ($(Gb)+(90:2.1)$) arc[start angle=90,end angle=75,radius=2.1];
+  \node at ($(Gb)+(83:2.45)$) {$\theta$};
+  \draw[->] ($(P)+(255:2.4)$) arc[start angle=255,end angle=235,radius=2.4];
+  \node at ($(P)+(245:2.75)$) {$\alpha$};
+  % lengths
+  \draw[<->,black!70] ($(Gb)+(-15:0.5)$) -- node[right=1pt,pos=0.4] {$h$} ($(P)+(-15:0.5)$);
+  \draw[<->,black!70] ($(P)+(145:0.45)$) -- node[above left=0pt] {$\ell$} ($(Ga)+(145:0.45)$);
+  \draw[<->,black!70] ($(Gb)+(-15:0.5)$) -- node[right=1pt] {$L_b$} ($(F)+(-15:0.5)$);
+  % axes
+  \draw[->,thick] (-4.2,-4.3) -- ++(1,0) node[right] {$x$};
+  \draw[->,thick] (-4.2,-4.3) -- ++(0,1) node[above] {$z$};
+\end{tikzpicture}
+\caption{Planar two-body model in one axis (shown: the bows' plane). Body
+lean $\theta$ tips the body's up axis toward $+x$; the arm's angle relative to
+the body is $\alpha$, positive toward $-x$, so its absolute angle is
+$\varphi=\theta+\alpha$. Angles are exaggerated. $P$ is drawn well above
+$G_b$ for clarity; in design B4 it is only \SI{1.9}{mm} above it.}
+\label{fig:twobody}
+\end{figure}
+
+\paragraph{Where the foot is.} Let $\vect d$ be the horizontal vector from the foot to the CM. To
+first order,
+\begin{equation}\label{eq:d}
+\vect d = L_c\,\vect\theta - c_a\,\vect a,\qquad c_a=\frac{m_a\ell}{M}=0.0625\ \text{m/rad},
+\end{equation}
+with $L_c$ the CM height above the foot. The CM's own motion does not change $\vect d$; only the
+lean and the arm do.
+
+\paragraph{Arm inertia seen by the servo.} With $H=0$ the body counter-rotates as the arm swings,
+and the arm servo drives
+\begin{equation}\label{eq:ieff}
+I_{\rm eff} = I_a+\mu\ell^2-\frac{(I_a+\mu\ell D)^2}{I} = 2.86\times10^{-3}\ \text{kg\,m}^2,
+\end{equation}
+3.3 times less than the arm's inertia about its hinge with the body clamped. A bench test with the
+body clamped therefore shows a slower servo than the robot will see in flight.
+
+\subsection{Yaw in flight}\label{sec:yawflight}
+The vertical component of angular momentum is also conserved, and to first order the arm does not
+change it. At second order, moving the arm tip around a closed path turns the body even with zero
+angular momentum, the falling-cat effect \cite{kane1969}:
+\begin{equation}\label{eq:geomphase}
+\Delta\psi = -k_\psi\oint\vect a\cross d\vect a ,\qquad k_\psi = 3.6\ \text{rad/rad}^2,
+\end{equation}
+where the integral is twice the area swept by the deflection vector and $k_\psi$ was measured in
+simulation with gravity off. A circle of radius 0.1\,rad turns the body $13^\circ$, opposite to the
+circling direction. The controller uses~\eqref{eq:geomphase} only to separate the yaw rate the body
+carries from the part the arm caused since liftoff. Steering by arm loops was tried and dropped: loops
+large enough to matter made the next stance kick the body, and the robot fell.
+
+\subsection{Hobby-servo model}\label{sec:servo}
+No servo has been measured yet, so the default model is a best guess of a real hobby servo (the
+Hiwonder HPS-3527SG in the parts list, 2.94\,N\,m stall at 7.4\,V). Its position loop is very stiff:
+full stall torque at $e_s=4^\circ$ of error, so
+\begin{equation}
+k_p=\tau_s/e_s=42.1\ \text{N\,m/rad},\qquad k_v=2\zeta\sqrt{k_pI_{\rm eff}}=0.696\ \text{N\,m\,s/rad}\ (\zeta=0.7),
+\end{equation}
+where $I_{\rm eff}$ includes $3\times10^{-3}$\,kg\,m$^2$ of rotor inertia seen through the gears.
+On top of this PD law the model adds a 5\,ms command frame acted on 2\,ms later, and the motor's
+torque--speed line, $\tau\le\tau_s(1-\dot q/\omega_0)$ with $\omega_0=462^\circ$/s. The gains never
+change between flight and stance, as on a real hobby servo.
+
+In flight the arm follows a minimum-jerk quintic \cite{flash1985} from its angle at the decision
+time to the touchdown target, re-planned every control step. Writing the servo as
+$\ddot q+2\zeta\omega_n\dot q+\omega_n^2q=\omega_n^2u$, the command that makes it follow a path $r(t)$ is
+\begin{equation}\label{eq:inverse}
+u = r + \frac{2\zeta}{\omega_n}\dot r + \frac{1}{\omega_n^2}\ddot r ,
+\end{equation}
+evaluated 4.5\,ms ahead to cover the frame delay. With the stiff servo ($\omega_n=2\pi\cdot13.5$\,Hz in
+flight) this is a small correction; with a softer servo it mattered (in a planar model it raised the
+drops that stayed up from 12 of 18 to 18 of 18).
+
+\subsection{Stance}\label{sec:stance}
+The foot stays put ($\mu=1.5$), the leg is compressed by the landing and pushes back, and the arm
+servos hold their commands. If the foot were a point with no twist friction, the vertical angular
+momentum about the foot would be conserved in stance, so spin about the CM could change only by
+trading with the CM's orbital momentum about the foot:
+\begin{equation}\label{eq:footmomentum}
+\Delta H_{G,z} = -M\,\Delta(\vect d\cross\vect v)_z .
+\end{equation}
+A foot placed to the side of the CM's path gives a yaw kick; in simulation the measured changes
+follow $-0.85\,M\Delta(\vect d\cross\vect v)_z$ (correlation 0.95 over 368 stances). The model foot
+has a small rubber pad with 1\,mm of torsional friction, which removes about 87\% of the yaw rate the
+robot lands with.
+
+\subsection{The hop string}\label{sec:string}
+The string runs from one outrigger tip at $\vect p_\pm=(\pm3.9,0,-7.0)$\,in down to the foot eyelet
+and up to the other, so its rest length is $L_0=2\sqrt{3.9^2+11.0^2}\,\text{in}=0.593$\,m. Both ends
+wind onto one crank horn of radius $r=2$\,cm; at horn angle $h$,
+\begin{equation}
+L(h) = L_0 - 2r\sin h .
+\end{equation}
+The string only pulls: it goes slack whenever the foot-to-pulley path is shorter than $L(h)$. In
+flight the servo winds to this hop's angle $h_k$, pulling the bows into compression. At touchdown the
+landing has already compressed the leg, so the string is slack and unwinding costs nothing; at
+liftoff the leg extends past where it was held and the stored energy goes into the hop. This is the
+Bow Leg Hopper's scheme \cite{brown1998} without a clutch.
+
+The horn sees $\tau_h=2Tr\cos h$ for tension $T$ in each half (peak about 43\,N hopping in place).
+The winding servo is modeled as a speed source that slows linearly with load,
+$\dot h=\omega_{\max}\max(1-\tau_h/\tau_{\rm stall},0)$ winding and $-\omega_{\max}$ unwinding, and is
+pulled backward when the load exceeds stall. Once per hop a PI law on the last flight's highest foot
+clearance $H_k$ sets the next wind:
+\begin{equation}
+e_k=H^\ast-H_k,\quad I_{k+1}=\operatorname{clip}(I_k+k_ie_k,0,h_{\max}),\quad
+h_{k+1}=\operatorname{clip}(I_{k+1}+k_pe_k,0,h_{\max}),
+\end{equation}
+with $H^\ast=10$\,in, $k_i=1.5^\circ$/in, $k_p=2^\circ$/in and $h_{\max}=80^\circ$. Hopping in place,
+the wind settles near $58^\circ$ and the hops at 8--9\,in.
+
+%=====================================================================
+\section{Controller}\label{sec:control}
+%=====================================================================
+\subsection{Foot target}
+At touchdown the foot should be a vector $\vect f^\ast$ ahead of the CM:
+\begin{equation}\label{eq:fstar}
+\vect f^\ast = \frac{\vect v\,T_s}{2} + k_v\bigl(\vect v-\vect v_{\rm ref}-\vect v_{\rm int}\bigr)
+ + k_a\,\vect a_k + k_s\,\vect\sigma + \delta\,\hat{\vect n}.
+\end{equation}
+The first term is Raibert's neutral point \cite{raibert1986}; $k_v=0.04$\,s corrects speed;
+$k_a=0.03$\,m/rad times the arm deflection at the decision brings the arm back to center over
+several hops; $k_s\vect\sigma$ removes spin a hop sooner ($k_s=0.005$\,m per rad/s on normal flights,
+turning to $-0.0025$ on short flights, which stopped a push-induced limit cycle); and
+$\delta\hat{\vect n}$ is a small sideways offset, up to 4\,mm, that damps yaw while travelling
+through~\eqref{eq:footmomentum}.
+
+\subsection{Spin estimate}
+By~\eqref{eq:conserve}, $\vect\theta+\varepsilon\vect a$ changes at the constant rate $\vect\sigma$ in
+flight. The bows ring after liftoff, so rather than differentiate, the controller averages:
+\begin{equation}
+\vect\sigma = \frac{(\vect\theta+\varepsilon\vect a)(t)-(\vect\theta+\varepsilon\vect a)(t_{\rm lo})}{t-t_{\rm lo}},
+\end{equation}
+holding the arm still for the first 0.07\,s while the average settles.
+
+\subsection{Touchdown arm angle}
+Putting~\eqref{eq:conserve} at touchdown, $t_r$ from now, into~\eqref{eq:d} and setting
+$\vect d_{\rm td}=-\vect f^\ast$ gives
+\begin{equation}\label{eq:atd}
+\boxed{\ \vect a_{\rm td} = \vect a + \frac{\vect d + L_c\,\vect\sigma\,t_r + \vect f^\ast_{\rm td}}{L_c\,\varepsilon + c_a}\ }
+\end{equation}
+with $L_c\varepsilon+c_a=0.288$\,m/rad, the foot shift per radian of arm swing. Everything on the
+right is measured: $\vect d$ from orientation and arm angles, $L_c$ and $t_r$ from the foot and CM
+heights, $\vect\sigma$ from the average above. The vectors are expressed in the heading frame, and
+$\vect f^\ast$ is turned into the heading the body will have at touchdown using the carried yaw rate,
+so a spinning robot still puts its foot in the right place. The target is re-solved every control
+step and frozen for the last 0.02\,s.
+
+\subsection{Speed and steering by velocity}
+The commanded velocity $\vect v_{\rm des}$ is a world-frame vector, and it alone sets the travel
+direction: the robot hops that way whichever way it faces, and its heading is left to drift. The leg
+is stiffer across the bows than along them, so the speed is capped on an ellipse in the heading frame,
+$0.30$\,m/s along the bows and $0.15$\,m/s across. The target $\vect v_{\rm ref}$ ramps toward the
+capped goal at $0.05$\,m/s$^2$, and an integral $\vect v_{\rm int}$ updated once per hop removes the
+remaining speed error. In each stance the arm also sweeps toward the direction of travel, which lets
+the ground take out the backward pitch that each stance gives a moving robot.
+
+\subsection{Stance map}\label{sec:smap}
+With a soft servo, the landing swung the arm back toward center during stance, and that swing
+happened to cancel most of the spin the stance gave the body. A stiff servo holds the arm where it
+was, so the body leaves the ground spinning by an amount set by the touchdown state. Rather than model
+the stance from first principles (the leg rings, and on hard landings the servo stalls), the
+controller uses a linear map per axis, fitted by least squares on about 6000 simulated stances
+(one third with the real-sensor estimator):
+\begin{equation}\label{eq:smap}
+y_{\rm lo} = \vect m_y^{\mathsf T}\begin{bmatrix}\lambda & a & v & 1 & D & \dot a\end{bmatrix}^{\mathsf T}_{\rm td},
+\qquad y\in\{S,\ v,\ \lambda,\ a\},
+\end{equation}
+where $\lambda$ is lean, $a$ arm deflection, $v$ horizontal speed, $S$ the liftoff angular momentum,
+and $D$ an arm sweep added over the stance as $D\,\tfrac12(1-\cos\pi s)$. The speed term dominates $S$:
+a stance at 0.1\,m/s gives about as much spin as a $2^\circ$ lean.
+
+\paragraph{Stance law.} At touchdown the controller picks the sweep so the body leaves with the spin
+that removes a share $g_c=0.8$ of the CM offset $c=\lambda+\varepsilon a$ over the coming flight of
+length $T$: $S_{\rm lo}=-\kappa c_{\rm lo}$ with $\kappa=g_cI_b/T$ (in the map's units). Since $S$ and
+$c$ are linear in $D$,
+\begin{equation}
+D = -\frac{S_0+\kappa c_0}{k_S+\kappa k_c},\qquad |D|\le15^\circ ,
+\end{equation}
+where $S_0,c_0$ are the map's predictions with $D=0$ and $k_S,k_c$ its slopes in $D$.
+
+\paragraph{Flight law.} From the decision on, the touchdown arm deflection is chosen so the map
+predicts the liftoff speed $v_{\rm lo}=v+g_v(v_{\rm tgt}-v)$, $g_v=0.6$, including the sweep the
+stance law will then pick. $v_{\rm lo}$ is linear in $a_{\rm td}$, so one numerical slope solves it;
+$|a_{\rm td}|\le25^\circ$. The closed-form law~\eqref{eq:atd} remains in the code for a soft servo.
+
+\subsection{Sensing and the Pico implementation}
+The real-sensor estimator uses only one IMU and the servo commands. Touchdown and liftoff come from
+the accelerometer (above 2\,$g$, below 0.5\,$g$); the arm angles come from the servo model driven by
+the commands; lean comes from the gyro, corrected once per hop by the averaged accelerometer; and the
+liftoff velocity is estimated by integrating the accelerometer over the stance between two leg shapes
+given by a fitted leg model. A liftoff followed by a new contact within 10\,ms is treated as a landing bounce, not a new
+hop.
+The same controller has been rewritten in MicroPython with only the \code{math} module for a
+Raspberry Pi Pico 2 W, and the simulation can drive that exact file. It needs the IMU read at 500\,Hz
+and runs the controller at 250\,Hz; at a 250\,Hz IMU rate running fails in simulation. It still hops
+with every number rounded to single precision. It has not been run on hardware.
+
+%=====================================================================
+\section{The MuJoCo simulation}\label{sec:sim}
+%=====================================================================
+\subsection{Model}
+\code{model/builder.py} writes the MJCF from \code{config/robot.json}. The upper block is a free body;
+the gimbal is two hinges; each bow is a chain of 16 rigid segments with spring--damper hinges
+(Section~\ref{sec:leg}); the second bow is closed onto the foot with two \code{connect} equality
+constraints. The hop string is a spatial tendon from one outrigger tip through the foot to the other,
+with a length limit (range $[0,L(h)]$, \code{solreflimit} 0.001, critically damped) that the pump
+moves as the horn turns, so it can pull but never push. Integration uses \code{implicitfast} with a
+0.1\,ms step (0.2\,ms in the test sets below).
+
+\subsection{Contact model}
+MuJoCo contact is a soft constraint solved as a convex problem each step \cite{todorov2014,mujocodoc}.
+For the foot sphere the settings are:
+\begin{itemize}[nosep]
+\item \code{solref} in direct form $(-k_c,-b_c)$ with $k_c=10^5$\,N/m and $b_c=300$\,N\,s/m, so the
+  normal force is about $k_c\delta+b_c\dot\delta$ for penetration $\delta$;
+\item \code{solimp} $(0,0.99,2.54\,\text{mm},0.5,2)$ on the foot, which MuJoCo averages with the
+  floor's default to $(0.475,0.99,1.77\,\text{mm},0.5,2)$, so the impedance builds over the first
+  1.8\,mm of penetration;
+\item Coulomb friction $\mu=1.5$ with \code{condim} 4: sliding friction plus torsional friction of
+  length 1\,mm, standing for a small rubber pad.
+\end{itemize}
+
+\subsection{Sensitivity}
+Table~\ref{tab:contact} changes one contact setting at a time (12 standard drops for 8\,s; 12 travel
+runs in 6 directions asking 5--14\,in/s for 15\,s). The controller tolerates stiffness from $10^4$ to
+$10^5$\,N/m, friction from 0.8 to 3 and any twist friction. It fails when the contact is
+underdamped: the foot then bounces on landing. Expressed as the restitution of the foot dropped alone
+at 1\,m/s, the default contact gives 0.28, $k_c=3\times10^5$ gives 0.45 (some travel falls), and
+$k_c=10^6$ or $b_c=100$ give about 0.6 (most runs fall). The real foot must be a dead, lossy rubber.
+
+\begin{table}[t]
+\centering\small
+\caption{Contact sensitivity: runs that stay up.}\label{tab:contact}
+\begin{tabular}{@{}lccl@{}}
+\toprule
+Change & In place & Travel & Notes\\
+\midrule
+None ($k_c=10^5$, $b_c=300$, $\mu=1.5$, twist 1\,mm) & 12/12 & 12/12 & hops 8.7\,in\\
+$k_c=10^4$ or $3\times10^4$ & 12/12 & 12/12 & hops 7.0 and 9.1\,in\\
+$k_c=3\times10^5$ & 12/12 & 9/12 & lean up to $15^\circ$\\
+$k_c=10^6$ & 0/12 & 0/12 & foot bounces\\
+$b_c=30$ & 0/12 & 0/12 & foot bounces\\
+$b_c=100$ & 7/12 & 1/12 & foot bounces\\
+$b_c=1000$ & 12/12 & 12/12 & hops about 1\,in lower\\
+$b_c=3000$ & 12/12 & 9/12 & lean up to $16^\circ$ in travel\\
+$\mu=0.8$ & 12/12 & 11/12 & hops 1--4\,in lower\\
+$\mu=3$ & 12/12 & 12/12 & \\
+Twist friction 0 or 3\,mm & 12/12 & 12/12 & no change\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%=====================================================================
+\section{Results}\label{sec:results}
+%=====================================================================
+Table~\ref{tab:results} gives the standard test sets for the present build (in-plane outriggers,
+two-strip bows, stiff servo, stance map). ``Real sensors'' means the controller sees only the IMU
+and its own servo commands. For this note we re-ran the 12 standard drops from the repository as
+shipped: all 12 stayed up, hopping $8.0\pm0.3$\,in after the 6\,in drops and $8.4\pm0.2$\,in after the
+9\,in drops, with lean under $1^\circ$. Figure~\ref{fig:place} shows one of those drops, and
+Fig.~\ref{fig:travel} a travel run.
+
+\begin{table}[t]
+\centering\small
+\caption{Closed-loop tests, present build, 0.2\,ms step.}\label{tab:results}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Test & Exact state & Real sensors\\
+\midrule
+12 standard drops (6 and 9\,in, leans up to $6^\circ$) & 12/12 & 12/12\\
+20 harder drops (3--12\,in, leans of $8^\circ$ or $6^\circ/6^\circ$) & 19/20 & 18/20\\
+16 random push sequences (3--5 pushes of 0.06--0.15\,N\,s) & 13/16 & 14/16\\
+Travel, 24 runs (6 directions, 4 drops each) & 24/24 & 24/24\\
+Hop height in place & 8.1\,in & 7.8\,in\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.84\linewidth]{fig/hop_place.pdf}
+\caption{Hopping in place after a 9\,in drop leaning $5^\circ$ along and $-5^\circ$ across the bows.
+The lean is gone within about 2\,s, and the arm returns to within $1.5^\circ$ of center.}
+\label{fig:place}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig/hop_travel.pdf}
+\caption{Asked to travel at 0.25\,m/s (9.8\,in/s) along world $x$. It holds the direction; as the
+heading drifts to $150^\circ$ the travel direction falls across the bows, where the speed cap is
+0.15\,m/s, so the robot slows. Average speed after 8\,s: 0.165\,m/s.}
+\label{fig:travel}
+\end{figure}
+
+\paragraph{Pushes.} Pushed for 10\,ms at 20 points of a hop, the robot survives single pushes up to
+0.15\,N\,s along $x$ and 0.1\,N\,s along $y$ with the stiff servo (a soft 3\,Hz servo model survived 0.3
+and 0.2). All push falls are fore--aft, in the bows' plane.
+
+\paragraph{Errors in the robot.} With the Pico code, the IMU at 500\,Hz and one modeling error at a
+time (23 errors: servo, string servo, foot, leg, mass), the robot held up in 62 of 69 hop-in-place
+cases, 52 of 69 runs at 0.4\,m/s, 31 of 46 push sequences and 43 of 46 uneven-ground cases. The largest
+single sensitivity is a servo that differs from the model, because the stance map is fitted to one
+servo; next are a slow string servo and a bouncy foot.
+
+%=====================================================================
+\section{FlipMachine: a back flip}\label{sec:flip}
+%=====================================================================
+\subsection{The machine}
+FlipMachine (design E, Fig.~\ref{fig:designe}) replaces the arm with two 0.25\,lb masses on 8\,in rods,
+2\,in to each side of the bows' plane, on one pitch shaft at the block's bottom face. A roll hinge
+tilts the pair sideways. The pitch shaft turns without limit, driven by a T-Motor MN4004 (KV300) on
+2S through a 10:1 belt. The outriggers and string lie in the bows' plane, so the turning masses never
+meet them. (The flip study used the earlier, about 10\% stiffer, five-strip bows.) As a hopper it
+stays up in 12/12 standard drops, 18/20 hard drops, 13/16 push sequences and 22/24 travel runs.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{fig/design_e_sketch.png}
+\caption{FlipMachine, design E, to scale. Bows, outriggers and strings lie in one plane; the flip
+masses sweep the shaded circle 2\,in to each side of it.}
+\label{fig:designe}
+\end{figure}
+
+\subsection{Why the masses must make full turns}
+In flight, with body angle $\theta$ and mass angle $\varphi$ relative to the body,
+\begin{equation}
+L = I(\varphi)\dot\theta + I_c(\varphi)\dot\varphi,\qquad I_c(\varphi)\approx\mu\ell^2+\mu\ell d\cos\varphi,
+\end{equation}
+with $d$ the pivot's offset from the body's CM. With $L=0$ the body turns by
+$\Delta\theta=-\int I_c(\varphi)/I(\varphi)\,d\varphi$. The integrand depends only on $\varphi$, so
+swinging the masses out and back returns the body to where it started: that is why the normal arm
+can only tilt the body temporarily. A full turn keeps its effect. The $\cos\varphi$ term averages out,
+leaving $\Delta\theta\approx-2\pi\mu\ell^2/I$, about $200^\circ$ of body turn per turn of the masses
+(simulated: $207^\circ$).
+
+\subsection{Flip budget and where the spin comes from}
+The body turn in the flip flight of duration $T\approx2v_z/g$ is
+$\Delta\theta=\theta_{\rm lo}+LT/I+\Delta\theta_{\rm masses}$. In the nominal flip the robot leaves
+tilted $18^\circ$ with $L=0.059$\,N\,m\,s and $v_z=2.04$\,m/s ($T=0.42$\,s): spin gives about
+$122^\circ$ and turning the masses about $-355^\circ$ relative to the body supplies about
+$215^\circ$, for a total near $355^\circ$. Without the masses a flip would need about three times the
+spin two stances can build. The foot cannot apply torque, so spin at liftoff comes only from leaning
+during stance; the program uses three flights and two stances in which the masses are thrown to lean
+the body over the foot (F0/S1, F1/S2), then turns the masses $\approx-355^\circ$ over 0.27\,s in the flip
+flight F2. Its 19 numbers (angles, timings, winds) were found by differential evolution, with the
+pitch drive held to the MN4004's torque--speed curve.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{fig/flip_strip.png}
+\caption{Flip from hopping (MN4004 drive). Top: the two pumped stances. Bottom: the flip flight,
+landing at about $356^\circ$, and the catch hops.}
+\label{fig:flipstrip}
+\end{figure}
+
+\subsection{Closing the loop and catching the landing}
+An open-loop program is too sensitive: a 0.05\,m/s error in hop speed moves the landing by up to
+$10^\circ$. At three decision points (D0, D1, D2, each 0.05\,s into a flight) the controller measures
+$x=[\text{tilt},L,v_{\rm along},v_z,\text{arm angle},t_r,\text{arm rate}]$ and re-chooses the next
+settings $u$ from a linear map $y=W[x,u,1]$ to the next phase's outcome, fitted by trimmed least
+squares on 3000--3400 simulated runs, solving for $u$ with a small penalty on changing it.
+
+At touchdown after the flip the robot still spins fast ($S\approx55\times10^{-3}$\,N\,m\,s) and leans
+$5$--$10^\circ$. A catch mode of the balance controller, active above $25\times10^{-3}$\,N\,m\,s, uses
+a cubic model fitted on 2400 replayed landings to pick a stance sweep (up to $\pm75^\circ$) whose
+liftoff spin will take the lean out in the next flight, with larger arm limits for the following hops.
+D2 aims the landing at $355^\circ$, where the catch works best.
+
+\subsection{Results}
+\begin{table}[h]
+\centering\small
+\caption{Flip and catch (lands and keeps hopping for 5\,s), ideal sensing.}\label{tab:flip}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Test & Fit for exact motor & Motor-adaptive fit\\
+\midrule
+11 starts with errors, from hopping, exact motor & 10/11 & 7/11\\
+Flip from hopping at 9--11\,in hop height & 7/20 & --\\
+11 starts $\times$ 9 motors (torque, speed $\pm12\%$) & 26/99 & 52/99\\
+\bottomrule
+\end{tabular}
+\end{table}
+The motor-adaptive fit adds the measured arm rate to the map inputs and trains on motors randomly
+off by up to $\pm15\%$. We re-ran the exact-motor robustness test for this note and got the same
+26/99 (10/11 with the exact motor), and the demonstration flip landed at $356.4^\circ$. The flip
+itself lands within a few degrees in every case tested; the limit is the catch, which works only for
+landings within a few degrees of its aim and whose model gets about six times worse when the motor
+varies. On hardware, the pitch drive's torque--speed curve should be measured on the bench and the
+maps refitted (\code{flip/refit\_all.sh}, about 1.5\,h).
+
+%=====================================================================
+\section{Proposed hardware and cost}\label{sec:hw}
+%=====================================================================
+Table~\ref{tab:bom} condenses the parts list (\code{HopBot\_BOM.xlsx}). Prices were read from store
+pages on 30 October 2026 where marked ``v''; the rest are typical street prices. They exclude
+shipping and tax.
+
+\paragraph{Servo sizing.} The simulations need about 1.1\,N\,m from each arm servo hopping in place and
+2.0\,N\,m in the worst hard drop, and 1.65--1.8\,N\,m from the string servo. The budget pick, three
+Hiwonder HPS-3527SG (2.9\,N\,m at 7.4\,V), covers the torque but is slower (0.13\,s/$60^\circ$) than the
+0.10\,s the arm was specified for, so the plan is to buy them, bench-test speed and hold stiffness,
+and upgrade only the two arm servos to Savox SB-2267SG (about \$110 each) if needed.
+
+\paragraph{Mass budget.} The parts inside the block come to about 355\,g, so about 99\,g of ballast
+brings it to the modeled 1.0\,lb. With hobby-servo gimbal brackets the inner servo (60\,g) rides on
+the roll stage, where the model has only 5\,g; it should sit close to the roll axis, or the model
+should be updated.
+
+\begin{table}[t]
+\centering\small
+\caption{Hopper parts and approximate cost (v = price read from the store page, 30 Oct.\ 2026;
+others estimated).}\label{tab:bom}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}p{7.4cm}r@{}}
+\toprule
+Item & Choice & Cost (\$)\\
+\midrule
+Bow strips & Pultruded carbon, 0.040\,in thick (now $2\times3/8$\,in per bow; list priced for the earlier 0.166\,in strips, Rock West 96\,in rods) & 16 v\\
+Foot & Sorbothane 50 duro 1\,in pad (dead, low bounce) & 14\\
+Epoxy & two-part structural & 8\\
+Outriggers & carbon tube 6\,mm, 2-pack & 15 v\\
+Pulleys & 693ZZ mini bearings, 10-pack & 8\\
+String & 50\,lb braided Dyneema line & 10\\
+Servos (3) & Hiwonder HPS-3527SG, 35\,kg\,cm, coreless, steel gear & 84 v\\
+Gimbal brackets & aluminum pan--tilt bracket set & 10\\
+String horn & 25T aluminum horn, 2\,cm radius & 6\\
+Arm & 8\,mm carbon tube; 0.5\,lb steel bolt and washers & 12\\
+Block & 3D-printed PETG; ballast; fasteners & 17\\
+Controller & Raspberry Pi Pico 2 W & 7 v\\
+IMU & MPU-6050 ($\pm16\,g$, $\pm2000^\circ$/s), or LSM6DSO32 ($\pm32\,g$, \$12.50) & 9\\
+Battery & 2S 800\,mAh LiPo, two packs & 22 v\\
+Regulator & Pololu D24V5F5 5\,V for Pico and IMU & 9\\
+Wiring & XT30, wire, servo leads, capacitor, perfboard & 15\\
+\midrule
+\textbf{Robot total} & & \textbf{262}\\
+Tools & LiPo charger, PETG filament, safety tether & 48\\
+\textbf{Grand total} & & \textbf{310}\\
+\midrule
+\multicolumn{3}{@{}l}{\emph{FlipMachine additions (estimates, December 2026)}}\\
+Pitch motor & T-Motor MN4004 KV300 (about \$128 for two at one store) & 65\\
+Motor driver & FOC driver with encoder, 8\,A from 2S (to be chosen; see text) & 30--80\\
+Drive & 10:1 belt reduction, pulleys, shaft, bearings & 20\\
+Flip masses & two 0.25\,lb masses on rods, roll parallelogram & 10\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{FlipMachine driver.} The pitch drive needs about 3\,N\,m and $1200^\circ$/s at the shaft;
+the MN4004 on 2S at 8\,A through 10:1 gives 2.3\,N\,m up to $500^\circ$/s, falling to zero at
+$1260^\circ$/s. The driver is not chosen yet. Many small FOC controllers with built-in encoders need
+a higher bus voltage than 2S (for example the mjbots moteus-c1, \$69, accepts 10--51\,V), so either the
+pitch drive runs from a 3S pack or the driver must be one rated for 7--8\,V.
+
+%=====================================================================
+\section{Limitations and next steps}
+%=====================================================================
+\begin{itemize}[nosep]
+\item \textbf{No hardware yet.} The servo model, the stance map and the flip maps are all fitted to
+  guessed servo and motor numbers. Measure the servos (hold stiffness with a hanging weight, speed
+  and overshoot from a filmed $20^\circ$ step) and the pitch motor's torque--speed curve, put them in
+  the configuration and refit.
+\item \textbf{Leg.} The bows bend only in their plane in the model; the leg is rigid across them.
+  Bow damping is a guess; a drop test (bounce-height ratio) will fit it.
+\item \textbf{Contact.} The foot must be dead (restitution well below 0.45); the rubber pad should be
+  drop-tested.
+\item \textbf{Collisions.} The arm and the flip masses do not collide with the bows or string in the
+  model; clearance is only measured. The arm touches a bow in 6 of 20 hard drops.
+\item \textbf{Flip catch.} The catch works in a narrow window of landing angles; this, not the flip
+  itself, limits the flip's reliability.
+\item \textbf{Sensing.} The flip results assume ideal sensing; the hopping results include a
+  real-sensor estimator.
+\end{itemize}
+
+%=====================================================================
+\section{Files}\label{sec:files}
+%=====================================================================
+\code{ServoMachine/}: the hopper (model builder, controller, string pump, estimator, test scripts
+such as \code{scripts/check\_drops.py} and \code{scripts/perturb.py}, the Pico code in \code{pico/},
+and the full technical notes \code{doc/ServoMachine\_model.pdf} and \code{doc/bows/BowDesign.pdf},
+which give every derivation and parameter). \code{FlipMachine/}: the flip version
+(\code{scripts/flip\_demo.py}, flip program and maps in \code{flip/}, its own notes in
+\code{doc/FlipMachine.pdf}). \code{hardware/HopBot\_BOM.xlsx}: parts list.
+\code{analysis/}: the two runs and figures in Section~\ref{sec:results}. The scripts need Python 3
+with \code{mujoco}, \code{numpy} and \code{scipy}.
+
+\section*{Author contributions}
+J.~E. Bobrow designed the robot and its flipping variant and directed this work. Claude (Anthropic),
+an AI model, wrote the simulation and controller code under his direction. Claude Opus~5.5 wrote this
+paper, ran the simulations reported here, and checked every reference against the publisher's or
+archive's record. J.~E. Bobrow reviewed the paper and takes responsibility for its content.
+
+\begin{thebibliography}{99}\small
+\bibitem{raibert1984} M.~H. Raibert, H.~B. Brown, and M.~Chepponis, ``Experiments in balance with a 3D
+  one-legged hopping machine,'' \emph{Int. J. Robotics Research}, vol.~3, no.~2, pp.~75--92, 1984,
+  doi:10.1177/027836498400300207.
+\bibitem{raibert1986} M.~H. Raibert, \emph{Legged Robots That Balance}. Cambridge, MA: MIT Press, 1986.
+\bibitem{sayyad2007} A.~Sayyad, B.~Seth, and P.~Seshu, ``Single-legged hopping robotics research---A
+  review,'' \emph{Robotica}, vol.~25, no.~5, pp.~587--613, 2007, doi:10.1017/S0263574707003487.
+\bibitem{pratt2006} J.~Pratt, J.~Carff, S.~Drakunov, and A.~Goswami, ``Capture point: A step toward
+  humanoid push recovery,'' in \emph{Proc. IEEE-RAS Int. Conf. Humanoid Robots}, 2006, pp.~200--207.
+\bibitem{seyfarth2003} A.~Seyfarth, H.~Geyer, and H.~Herr, ``Swing-leg retraction: a simple control
+  model for stable running,'' \emph{J. Experimental Biology}, vol.~206, no.~15, pp.~2547--2555, 2003,
+  doi:10.1242/jeb.00463.
+\bibitem{wu2013} A.~Wu and H.~Geyer, ``The 3-D spring--mass model reveals a time-based deadbeat control
+  for highly robust running and steering in uncertain environments,'' \emph{IEEE Trans. Robotics},
+  vol.~29, no.~5, pp.~1114--1124, 2013, doi:10.1109/TRO.2013.2263718.
+\bibitem{brown1998} H.~B. Brown and G.~Zeglin, ``The bow leg hopping robot,'' in \emph{Proc. IEEE Int.
+  Conf. Robotics and Automation (ICRA)}, Leuven, Belgium, 1998, vol.~1, pp.~781--786,
+  doi:10.1109/ROBOT.1998.677072.
+\bibitem{zeglin1998} G.~Zeglin and H.~B. Brown, ``Control of a bow leg hopping robot,'' in \emph{Proc.
+  IEEE Int. Conf. Robotics and Automation (ICRA)}, Leuven, Belgium, 1998, vol.~1, pp.~793--798,
+  doi:10.1109/ROBOT.1998.677082.
+\bibitem{haldane2017} D.~W. Haldane, J.~K. Yim, and R.~S. Fearing, ``Repetitive extreme-acceleration
+  (14-g) spatial jumping with Salto-1P,'' in \emph{Proc. IEEE/RSJ Int. Conf. Intelligent Robots and
+  Systems (IROS)}, 2017, pp.~3345--3351.
+\bibitem{yim2018} J.~K. Yim and R.~S. Fearing, ``Precision jumping limits from flight-phase control in
+  Salto-1P,'' in \emph{Proc. IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS)}, 2018,
+  pp.~2229--2236, doi:10.1109/IROS.2018.8594154.
+\bibitem{yim2020} J.~K. Yim, B.~R.~P. Singh, E.~K. Wang, R.~Featherstone, and R.~S. Fearing, ``Precision
+  robotic leaping and landing using stance-phase balance,'' \emph{IEEE Robotics and Automation
+  Letters}, vol.~5, no.~2, pp.~3422--3429, 2020, doi:10.1109/LRA.2020.2976597.
+\bibitem{de2015jerboa} A.~De and D.~E. Koditschek, ``The Penn Jerboa: A platform for exploring parallel
+  composition of templates,'' arXiv:1502.05347, 2015.
+\bibitem{zhang2026} C.~Zhang, H.~Zhang, Y.~Chen, Y.~Tang, Y.-H. Liu, M.~Liu, and X.~Chu,
+  ``Propeller-assisted robust 3D hopping robot with hierarchical force allocation,''
+  arXiv:2606.08186, 2026.
+\bibitem{libby2012} T.~Libby, T.~Y. Moore, E.~Chang-Siu, D.~Li, D.~J. Cohen, A.~Jusufi, and R.~J. Full,
+  ``Tail-assisted pitch control in lizards, robots and dinosaurs,'' \emph{Nature}, vol.~481,
+  no.~7380, pp.~181--186, 2012, doi:10.1038/nature10710.
+\bibitem{changsiu2011} E.~Chang-Siu, T.~Libby, M.~Tomizuka, and R.~J. Full, ``A lizard-inspired active
+  tail enables rapid maneuvers and dynamic stabilization in a terrestrial robot,'' in \emph{Proc.
+  IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS)}, 2011, pp.~1887--1894,
+  doi:10.1109/IROS.2011.6094658.
+\bibitem{kane1969} T.~R. Kane and M.~P. Scher, ``A dynamical explanation of the falling cat
+  phenomenon,'' \emph{Int. J. Solids and Structures}, vol.~5, no.~7, pp.~663--670, 1969,
+  doi:10.1016/0020-7683(69)90086-9.
+\bibitem{kane1985} T.~R. Kane and D.~A. Levinson, \emph{Dynamics: Theory and Applications}. New York:
+  McGraw-Hill, 1985.
+\bibitem{gere2012} J.~M. Gere and B.~J. Goodno, \emph{Mechanics of Materials}, 8th ed. Stamford, CT:
+  Cengage Learning, 2013.
+\bibitem{flash1985} T.~Flash and N.~Hogan, ``The coordination of arm movements: an experimentally
+  confirmed mathematical model,'' \emph{J. Neuroscience}, vol.~5, no.~7, pp.~1688--1703, 1985,
+  doi:10.1523/JNEUROSCI.05-07-01688.1985.
+\bibitem{todorov2012} E.~Todorov, T.~Erez, and Y.~Tassa, ``MuJoCo: A physics engine for model-based
+  control,'' in \emph{Proc. IEEE/RSJ Int. Conf. Intelligent Robots and Systems (IROS)}, 2012,
+  pp.~5026--5033, doi:10.1109/IROS.2012.6386109.
+\bibitem{todorov2014} E.~Todorov, ``Convex and analytically-invertible dynamics with contacts and
+  constraints: Theory and implementation in MuJoCo,'' in \emph{Proc. IEEE Int. Conf. Robotics and
+  Automation (ICRA)}, 2014, pp.~6054--6061, doi:10.1109/ICRA.2014.6907751.
+\bibitem{mujocodoc} MuJoCo documentation, ``Computation'' and ``XML Reference'' chapters,
+  \url{https://mujoco.readthedocs.io}.
+\end{thebibliography}
+\end{document}

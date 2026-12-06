@@ -1,0 +1,96 @@
+{
+  "schema_version": 2,
+  "description": "Two-bow pogo hopper with a 2-axis gimbal balance arm and a hop string. Workbench units: inches and pounds. config/robot.py converts to SI once.",
+  "frame": "Body frame: +X forward (the bows bulge toward -X and +X), +Y left (across the bows), +Z up. Origin at the middle of the bows' top attachments, on the bottom of the upper mass.",
+  "pogo_height_in": 20.5,
+  "pogo_height_note": "Foot bottom to top of the upper mass, with the foot just touching the ground and the bows unloaded. 20.5 in = 0.5 in foot radius + 18 in bow span + 2 in block (design B4, 2026-10-29; was 18 in).",
+  "upper_mass": {
+    "mass_lb": 1.0,
+    "size_in": [
+      3.0,
+      3.0,
+      2.0
+    ],
+    "size_note": "Box size [x, y, z]. Used for the visual box and, when no SolidWorks report is given, for the inertia. 3 x 3 x 2 in (design B4 with the 3 x 3 block, 2026-10-29; was 3 x 2 x 2). A smaller footprint steers more per arm loop (2 x 2: 5.5 rad/rad^2 against 3.6) but the 3 x 3 block balanced and travelled as well.",
+    "solidworks_report": null,
+    "mesh": null,
+    "mesh_scale": 0.001,
+    "cad_note": "Later: set solidworks_report to a file in cad/solidworks (e.g. \"UpperMass_mass.txt\", with CS at the bow attachment point, +X forward, +Z up) and mesh to an STL in model/meshes. The report then replaces mass_lb and the box inertia."
+  },
+  "arm": {
+    "length_in": 8.0,
+    "tip_mass_lb": 0.5,
+    "rod_mass_lb": 0.02,
+    "gimbal_mass_lb": 0.011,
+    "mount": "bottom",
+    "pivot_note": "The arm hangs straight down from a 2-axis gimbal at the center of the upper mass's bottom face (mount \"bottom\", 2026-10-29, so the arm can swing without hitting the block; \"top\" puts it on the top face as before), between the bows' top attachments. Outer hinge 'roll' about body X swings the tip toward +-Y (across the bows); inner hinge 'arm' about body Y swings it in the bows' plane, positive toward -X. gimbal_mass_lb is the bracket between the two hinges (5 g).",
+    "range_deg": 100.0,
+    "servo_wn_hz": 3.0,
+    "servo_zeta": 0.4,
+    "servo_note": "Both gimbal servos are hobby servos modeled as a PD loop on the joint angle, tuned so the arm alone in the air (body free) responds as a second-order system with servo_wn_hz and servo_zeta (estimate, 3 Hz and 0.4). With the body clamped the same servo shows about 1.5 Hz.",
+    "servo_model": "hobby",
+    "servo_stall_nm": 2.94,
+    "servo_s_per_60deg": 0.13,
+    "servo_full_torque_error_deg": 4.0,
+    "servo_flight_zeta": 0.7,
+    "servo_armature_kg_m2": 0.003,
+    "servo_frame_s": 0.005,
+    "servo_delay_s": 0.002,
+    "spring_hz": 6.0,
+    "spring_zeta": 0.4,
+    "spring_note": "servo_model 'series' (an option, not used: ruled out, 2026-11-01): the servo drives the arm through a torsion spring with a damper set so the arm in the air (body free) swings at spring_hz with spring_zeta on a still horn; the damper acts between horn and arm. 6 Hz / 0.4 (k 0.071 N*m/deg) passed standard 12/12, hard 20/20, pushes 16/16, travel 24/24, slow 24/24, uneven +-3 in 12/12 with the CM controller unchanged.",
+    "servo_model_note": "Best guess for a Hiwonder HPS-3527SG at 7.4 V (no hardware yet, 2026-11-01). 'hobby': the servo pushes its full stall torque (servo_stall_nm, 30 kg*cm) once the angle error reaches servo_full_torque_error_deg (so P = 2.94 N*m / 4 deg = 0.74 N*m/deg, about 40x the old 3 Hz model); its torque falls with speed to zero at the no-load speed (60 deg / servo_s_per_60deg = 460 deg/s; control/servo.py MotorCurve); the damping gives servo_flight_zeta with the robot in the air (digital servos slow down before the target and show no overshoot); the motor's rotor seen through the gears adds servo_armature_kg_m2 to each gimbal joint (coreless rotor ~0.75 g*cm^2 x gear ratio ~200^2; the arm itself is 9.5e-3 about its hinge). Commands are taken at the PWM frame rate (servo_frame_s, 200 Hz digital servo) and act servo_delay_s later. The servo cannot change its stiffness, so the stance hold is just the touchdown command. 'series' adds a torsion spring between this servo's horn and the arm (spring_hz, spring_zeta; control/servo.py SeriesServo). 'pd' is the old soft model (servo_wn_hz, servo_zeta).",
+    "max_torque_nm": 2.94,
+    "max_torque_note": "Assumed actuator torque limit. The tip weight alone needs 0.45 N*m with the arm horizontal."
+  },
+  "bows": {
+    "count": 2,
+    "bulge_in": 4.0,
+    "bulge_note": "Sideways bow of each strip at mid-height, unloaded, measured square to the line from its top attachment to the foot center. 4 in since design B4 (2026-10-29; was 3 in): the arm reaches a bow at 30 deg instead of 22.",
+    "top_spread_in": 3.0,
+    "top_spread_note": "Distance between the two bows' top attachments along X (design choice, 2026-10-28). The bows meet at the foot.",
+    "strips_per_bow": 2,
+    "strip_width_in": 0.375,
+    "strip_thickness_in": 0.04,
+    "strips_note": "Each bow is this many strips side by side. Stiffness and mass scale with the count x width. 2 x 3/8 in since 2026-11-04 (was 5 x 0.166 in): same thickness, total width 0.75 in instead of 0.83 in, so the hop spring is 90% and the bows 10% lighter, but the leg is about 4.6x stiffer sideways if the strips are not glued together (sideways stiffness goes as width cubed; the sim leg is rigid sideways, so the sim does not show this).",
+    "elastic_modulus_gpa": 134.0,
+    "density_kg_m3": 1522.0,
+    "material_note": "Pultruded unidirectional carbon (Toray T700S, 65% fiber) as sold by Rock West Composites (R-REC-166-4) and DragonPlate (.040 x .166 in). Modulus 19.4 Msi and density 0.055 lb/in^3 from the Rock West datasheet.",
+    "segments": 16,
+    "loss_time_constant_s": 0.0002,
+    "loss_note": "Structural damping per hinge = this time x hinge stiffness. A guess for carbon/epoxy; fit it to the real drop test."
+  },
+  "string": {
+    "layout": "inplane",
+    "layout_note": "Outrigger layout (ServoMachine, 2026-11-04: same outriggers as FlipMachine so the robot can be converted to flip later). 'inplane': two curved outriggers in the bow plane from the bow top ends (x = +-inplane_root_x_in) to pulleys at inplane_tip_in = (x, z) in; 'struts': the old straight struts across the bows (strut_* below). Env STRING_LAYOUT overrides.",
+    "inplane_root_x_in": 1.5,
+    "inplane_tip_in": [
+      3.9,
+      -7.0
+    ],
+    "strut_root_in": 1.0,
+    "strut_length_in": 8.2,
+    "strut_angle_deg": 30.0,
+    "strut_mass_lb": 0.0183,
+    "strut_note": "Two outrigger struts across the bows (toward +Y and -Y), from the bottom edge of the upper mass (y = +-strut_root_in) down and out at strut_angle_deg from vertical, with a pulley at each tip (8.2 in at 30 deg since the arm moved to the bottom face, 2026-10-29: with the 5 in struts the lower arm hit the string past 12 deg sideways; 8.2 in clears it to 35 deg). Each strut with its pulley is 6 g.",
+    "horn_radius_cm": 2.0,
+    "servo_s_per_60deg": 0.13,
+    "stall_torque_nm": 2.94,
+    "max_horn_deg": 80.0,
+    "winding_note": "One continuous string runs from one strut tip down through an eyelet at the foot and up to the other tip, then back up the struts to a winding servo on the upper mass. Both ends are on the servo horn, so a horn angle h shortens the string by 2 r sin(h). The wind is capped at 80 deg (design B4, 2026-10-29; was 50): the taller leg needs more wind to reach 10 in hops. Hopping in place the wind settles near 58 deg, which unwinds in 0.12 s, about one stance (0.13 s). Peak string-servo torque in the sims is then 1.65 N*m in place and 1.8 N*m in hard drops (the Savox SB-2267SG stalls at 2.45 N*m)."
+  },
+  "foot": {
+    "radius_in": 0.5,
+    "mass_lb": 0.015,
+    "mass_note": "Foot clamp holding both bows plus a rubber tip and the string eyelet; about 7 g.",
+    "friction": 1.5,
+    "torsion_friction_m": 0.001,
+    "torsion_note": "Torsional (twist) friction length of the rubber foot pad, m (MuJoCo condim 4). 0 = point foot with no twist resistance. A point foot let travel across the bows twist the body each stance and fall; 1 mm (a small rubber pad) stops it."
+  },
+  "ground_contact": {
+    "stiffness": 100000.0,
+    "damping": 300.0,
+    "max_deformation_in": 0.1,
+    "note": "Same MuJoCo contact form as WheelRobot's tires: solref = -stiffness -damping, solimp = 0 0.99 max_deformation 0.5 2."
+  }
+}

@@ -1,0 +1,524 @@
+{
+ "description": "CM-placement controller (control/cm_placement.py), both gimbal axes: in the air the arm is swung so the foot lands f* ahead of the CM, f* = v T_s / 2 + k_v (v - v_ref - v_int) + k_a a. Worked out in a level frame that turns with the body's heading, with f* turned into the heading expected at touchdown.",
+ "rate_hz": 500.0,
+ "decision_delay_s": 0.07,
+ "decision_note": "The arm holds its liftoff angle this long after liftoff while the spin is averaged over the bows' ringing.",
+ "freeze_s": 0.02,
+ "freeze_note": "In the last this-many seconds before touchdown the arm target is frozen and the servo is given it directly.",
+ "k_v_s": 0.04,
+ "k_a_m_per_rad": 0.03,
+ "k_spin_m_per_rad_s": 0.005,
+ "k_spin_short_flight_m_per_rad_s": -0.0025,
+ "spin_gain_flight_s": [
+  0.34,
+  0.4
+ ],
+ "v_des_m_s": [
+  0.0,
+  0.0
+ ],
+ "gains_note": "k_v (s): extra foot offset ahead of the CM per m/s of speed error; it brings the speed to the target. k_a (m/rad): foot offset per rad of arm deflection; it brings the arm back to center over several hops (0.03 for design B4; 0.01 for the first bottom-mount design, 0.05 for the top mount). k_spin (m per rad/s): foot offset per unit of measured spin (body-frame spin turned to world). k_spin_short_flight / spin_gain_flight_s (2026-10-29): after pushes, +0.005 made a two-hop limit cycle (hops ~3 in, arm +-30 deg, spin flipping sign each hop) because it overcorrects when flights are short. So the gain is -0.0025 for flights (liftoff to predicted touchdown) of 0.34 s or less, +0.005 from 0.40 s (normal hops are ~0.42 s), linear between. 16 random push sequences: 0 falls, 1 still rocking (flat +0.005: 1 fall, 10 rocking; flat -0.0025: 1 fall, 0 rocking but hard drops 18/20 and lower-friction travel 8/12). v_des: hopping velocity to hold [toward world +x, +y] (0 = in place).",
+ "speed_change_m_s2": 0.05,
+ "speed_integral_per_hop": 0.1,
+ "stance_swing_s": 0.0,
+ "stance_swing_note": "Stance arm swing per m/s of the speed target (rad per m/s). 0 with the stiff servo: the stance sweep from the stance map does that job (0.4 was used with the old soft servo).",
+ "speed_note": "Travel. speed_integral_per_hop: each hop, this fraction of the speed error (v_ref - v), per world axis, is added to the speed target, so the speed settles on v_des and the drift in place settles to zero. stance_swing_s (rad per m/s of v_ref): in each stance the arm tip swings this far (half-cosine over the stance) toward the direction of travel, back toward center. Along the bows at 10 in/s it keeps the arm within 1 deg of center on average and the hops at 9.2 in (without it: arm 9 deg off, hops 5.8 in). speed_change_m_s2: the speed target moves toward v_des this fast (0.05 m/s^2 = 2 in/s per second; 2Dversion uses 0.25, which drops more of the bottom-mount travel runs). Other values as in 2Dversion.",
+ "stance_swing_across_scale": 1.0,
+ "arm_yaw_per_circulation": 3.6,
+ "spin_foot_offset_m_s": 0.003,
+ "max_spin_foot_offset_m": 0.004,
+ "spin_damping_min_speed_m_s": 0.15,
+ "yaw_note": "Yaw. stance_swing_across_scale: the stance swing's across-bows (body y) part is scaled by this (0.85 for the top mount; 1.0 did best in slow travel with the bottom mount). arm_yaw_per_circulation (rad per rad^2: 3.6 for design B4 with the 3 x 3 block and for the first bottom-mount design, 5.5 with a 2 x 2 block, 5.0 for the top mount): the body turns -this * integral(a x da) when the arm tip moves along a path in the air (measured in zero g); it is taken out of the yaw rate used to predict the heading at touchdown. spin_foot_offset_m_s (m per rad/s): while travelling faster than spin_damping_min_speed_m_s, the foot is placed this far to the left of the path per rad/s of yaw rate (at most max_spin_foot_offset_m); a stance with the foot beside the path twists the robot the other way. It keeps the yaw rate down (mean about 75 deg/s instead of 90-180 in 20 s runs) but does not hold the heading.",
+ "stance_hold_gain": 1.0,
+ "stance_hold_note": "From touchdown to liftoff both gimbal servos' P gains are this many times their flight values (sim only, servo_model 'pd'). A hobby servo cannot change its stiffness: 1.",
+ "travel_along_bows_only": false,
+ "travel_note": "Steering by velocity (design B4, 2026-10-29): the robot can travel in any direction while its heading drifts, so v_des alone sets the direction. max_speed_m_s [along the bows, across] is a fast and a slow direction: v_goal is scaled down onto that ellipse in the present heading frame (12 and 6 in/s). Sim, design B4 with the 3 x 3 block, 4 tilted drops x 6 directions, 20 s: asking 10-14 in/s, 24/24 up, direction within 5 deg, 5.4-9.4 in/s; asking 4-5 in/s, 24/24 up, 92-96% of the asked speed, direction within 2 deg; heading drifting 0-43 deg/s. travel_along_bows_only (off) instead uses only the part of v_des along the heading; the first bottom-mount design needed it because travel across its bows fell.",
+ "max_speed_m_s": [
+  0.3,
+  0.15
+ ],
+ "touchdown_time_from": "foot_height",
+ "retraction_gain": 0.0,
+ "max_retraction_s": 0.1,
+ "touchdown_note": "Tried 2026-10-31 (ideas from the SLIP papers), both off by default. touchdown_time_from \"liftoff\" (Wu & Geyer 2013): predict touchdown by dead reckoning from the liftoff speed and time, landing assumed at the liftoff level, with no foot-height sensing (a real robot has none); \"foot_height\" uses the sim's exact foot height (a perfect range finder). retraction_gain (Seyfarth 2003): after the freeze the arm keeps moving at this x the rate that holds the foot spot (L_c spin / (L_c eps + c_a)), for at most max_retraction_s past the predicted touchdown. Uneven ground (floor moved to a random height up to +-3 in at each apex, unknown to the controller; 12 in place + 12 at 4 in/s, 20 s): foot height 24/24, time-based 19/24, time-based + retraction 24/24; with the accelerometer estimator (control/imu_estimator.py) 7/24, + retraction 21/24; at +-2 in all 24/24. Flat ground unchanged; 16 random push sequences: time-based + retraction 16/16.",
+ "imu_estimator_recommended": {
+  "method": "twopoint",
+  "horizontal": "blend",
+  "h_gain": 0.2,
+  "h_int": 0.05,
+  "flight_push_g": 0.5,
+  "bias_axes": "all",
+  "offset_gain": 0.3
+ },
+ "imu_note": "2026-10-31 stance speed study (how to estimate stance speed). Accelerometer + arm angles + string horn only, no extra sensor. control/imu_estimator.py ImuEstimator(**imu_estimator_recommended), set as controller.imu and pump.imu (not wired into the scripts yet; experiments/stance_speed/eval.py does it). Two-point: foot still in stance, leg shape at both stance ends from a fitted leg model (foot in body frame vs body-frame specific force), accelerometer integrated once and twice between them gives the whole CM velocity at liftoff; leg mass share (half the bows + foot) taken off. Horizontal: last liftoff value + stance integral, pulled 0.2 toward two-point each hop, with a learned per-hop drift; flight readings over 0.5 g (pushes) integrated. Bias: 3-axis from flight means. Offset 0.3: flight-time trim of vz0. Sim (dt 2e-4, retraction 1.0): std 12/12, hard 20/20, push 16/16, travel 24/24, slow 24/24, uneven +-2 12/12, +-3 23/24; touchdown pred 2-5 ms rms flat. Old chain estimate: push 11/16, +-3 uneven 21/24 with retraction. Leg-length string encoder tested offline: no better than the leg model.",
+ "flight_map": true,
+ "map_speed_gain": 0.6,
+ "stance_c_gain": 0.8,
+ "max_stance_sweep_deg": 22.0,
+ "max_arm_touchdown_deg": 25.0,
+ "body_inertia_kg_m2": 0.0113,
+ "stiff_servo_note": "Stiff hobby servo control (2026-11-01). A rigidly held arm makes stance spin from the touchdown lean, arm offset, arm rate and speed (the old soft servo let the arm sag and hid this). Both laws come from stance_map. Stance: at touchdown the arm is given a sweep D over the stance (half-cosine) so that the liftoff angular momentum takes c = lean + eps a back toward zero over the next flight: S = -stance_c_gain c_after I / T_flight (I = body_inertia_kg_m2, T_flight the last flight). Flight (flight_map true): the arm angle at touchdown is the one the map says gives a liftoff speed map_speed_gain of the way from the present speed to the target (the CM-placement formula is not used). k_v_s, k_a_m_per_rad and the k_spin terms only act with flight_map false.",
+ "stance_map": {
+  "S": [
+   [
+    1.9255,
+    0.2524,
+    43.4595,
+    0.2406,
+    1.8285,
+    -0.1267
+   ],
+   [
+    2.0537,
+    -0.2026,
+    33.7445,
+    -0.0221,
+    1.0404,
+    0.0003
+   ]
+  ],
+  "v": [
+   [
+    0.1053,
+    -0.0138,
+    1.3912,
+    -0.0025,
+    -0.007,
+    -0.0014
+   ],
+   [
+    0.1276,
+    -0.0189,
+    1.7178,
+    0.0004,
+    -0.008,
+    0.0004
+   ]
+  ],
+  "lean": [
+   [
+    2.0254,
+    -0.68,
+    20.3593,
+    -0.0415,
+    -0.2467,
+    -0.027
+   ],
+   [
+    2.3401,
+    -0.2,
+    23.2484,
+    0.008,
+    0.037,
+    0.0051
+   ]
+  ],
+  "a": [
+   [
+    0.0001,
+    0.9173,
+    0.0247,
+    -0.0094,
+    0.8694,
+    0.0012
+   ],
+   [
+    -0.0102,
+    0.9598,
+    0.0696,
+    0.002,
+    0.9286,
+    0.0019
+   ]
+  ],
+  "note": "Stance map for the stiff hobby servo (arm.servo_model 'hobby'), 2026-11-01. Fitted (linear least squares) on about 6000 stances: touchdown states saved from closed-loop runs of the standard, hard, push, travel and slow sets (two thirds with exact sensing, one third with the real-sensor estimator, whose touchdown readings are then the inputs), each replayed twice with a random stance sweep D (+-6 deg). A first fit on single landings from made-up states (lean +-2 deg, arm +-4 deg) was too far off for real touchdowns: on hard landings the servo hits its 2.94 N*m stall and the leg is still ringing. Rows: [along bows, across bows]. Columns: touchdown lean (deg), arm deflection a (deg), horizontal speed (m/s), 1, sweep D (deg, half-cosine over the stance), arm rate at touchdown (deg/s). S: liftoff angular momentum (1e-3 N*m*s, about the axis that tips that lean); v: liftoff speed (m/s); lean, a: liftoff lean and arm deflection (deg). Fit error (rms): S 1.9 / 0.8, v 0.034 / 0.016 m/s. Remeasure after any change to the leg, arm or servo (scratch scripts snapfit.py)."
+ },
+ "soft_servo_params": {
+  "note": "Used instead when arm.servo_model is not 'hobby' (the old soft 3 Hz PD 'pd', or 'series' with a spring): the CM-placement flight law, no stance map.",
+  "stance_hold_gain": 4.0,
+  "stance_swing_s": 0.4
+ },
+ "catch_map": {
+  "S": [
+   [
+    1.9294057161916938,
+    -1.7563513744551957,
+    0.0,
+    -490.9255760641415,
+    1.6505571922360949,
+    -0.14239728868495696,
+    7.817710161930005
+   ],
+   [
+    10.658287836887064,
+    6.773517924431329,
+    0.0,
+    -0.01782269234757376,
+    0.20660418643049572,
+    2.6351264820932276,
+    10.481746590465237
+   ]
+  ],
+  "v": [
+   [
+    -0.05754851557380559,
+    -0.14181892567034524,
+    0.0,
+    -32.28168959035814,
+    -0.007869406223023205,
+    -0.00116556324090827,
+    0.556370158250888
+   ],
+   [
+    0.2761876149559446,
+    1.1932078572719422,
+    0.0,
+    0.0007601910518751008,
+    -0.017774716392820536,
+    0.029028534694294665,
+    0.158773988042234
+   ]
+  ],
+  "lean": [
+   [
+    -1.4420148421420529,
+    -3.5436883150279894,
+    0.0,
+    -748.1301562173298,
+    -0.12727979231408068,
+    -0.04705824436967346,
+    12.65830450684459
+   ],
+   [
+    10.080852168005036,
+    27.72950248418472,
+    0.0,
+    0.016830265750290792,
+    -0.3295435152655912,
+    1.2860319108142828,
+    7.80567759457896
+   ]
+  ],
+  "a": [
+   [
+    0.025650341836624537,
+    0.9266353228792683,
+    0.0,
+    7.823723423965128,
+    0.894733157018211,
+    -0.03035732182588217,
+    -0.10789735992937868
+   ],
+   [
+    0.9937178524784338,
+    -0.07660279180434064,
+    0.0,
+    0.004846336851550534,
+    0.8196504733827191,
+    0.1734282466600542,
+    1.16627323123709
+   ]
+  ],
+  "note": "catch map (experiments/flip/catchfit.py): rows along/across; columns lean, a, v, 1, D, a_rate, S_td"
+ },
+ "catch_spin": 25.0,
+ "catch_poly": {
+  "mu": [
+   -1.652737941504707,
+   -9.14482766451833,
+   347.3256354329937,
+   59.236034833157056,
+   10.915126540174674
+  ],
+  "sd": [
+   4.198005584539502,
+   8.522647946467927,
+   106.9573030952025,
+   0.6041882478321255,
+   24.30380079556389
+  ],
+  "W": [
+   [
+    -26.334243447158254,
+    -0.2136388222924604,
+    0.9379171536435539
+   ],
+   [
+    10.955883347424576,
+    3.5038077038392954,
+    0.11337005309800906
+   ],
+   [
+    -9.738603749975743,
+    -18.786468970901158,
+    8.023139405070904
+   ],
+   [
+    3.0139961792270737,
+    1.061935898168038,
+    0.14521960870039302
+   ],
+   [
+    1.911759833388983,
+    2.8404456552218207,
+    0.04393373858767187
+   ],
+   [
+    44.90294431997558,
+    -4.52296383622931,
+    22.804384930828387
+   ],
+   [
+    2.1003584673535722,
+    0.35724384111462804,
+    0.019021099695337787
+   ],
+   [
+    5.572186322975525,
+    -0.9416350373243008,
+    0.024500811996626633
+   ],
+   [
+    3.1622820102383464,
+    2.51004307103959,
+    -0.1635364134481804
+   ],
+   [
+    -1.1537997627395216,
+    0.10141943315002822,
+    0.021254947245471473
+   ],
+   [
+    -2.762176628500933,
+    -0.8531491643045831,
+    -0.23625988366197198
+   ],
+   [
+    1.8953351709696629,
+    -1.8134357919188888,
+    -0.040287950635756
+   ],
+   [
+    7.269491690041076,
+    5.383336350097055,
+    0.1285674224116693
+   ],
+   [
+    -0.9194286999892807,
+    0.6457318227138419,
+    0.06095550061958881
+   ],
+   [
+    -5.104169010303805,
+    -0.4968253350114644,
+    -0.09813456608608706
+   ],
+   [
+    -2.814032088467352,
+    -0.9096451905573267,
+    -0.10973904579133484
+   ],
+   [
+    -1.2728296390507987,
+    -0.8651467358851623,
+    -0.050810702640719935
+   ],
+   [
+    0.7675855229076014,
+    0.34570939893527297,
+    -0.2613183745107145
+   ],
+   [
+    -8.816615259253372e-05,
+    -0.14317354009937872,
+    -0.012151494732122924
+   ],
+   [
+    0.7753834397234601,
+    -0.028464718591600085,
+    -0.008460688215545412
+   ],
+   [
+    0.20317369426470677,
+    -0.8259241002470766,
+    -0.17783418811243068
+   ],
+   [
+    1.0098583547054636,
+    0.46345368320626207,
+    -0.1796834381358213
+   ],
+   [
+    3.464401651343556,
+    2.7603094111771997,
+    -0.5840156791237073
+   ],
+   [
+    0.020350785576935176,
+    0.30993774203640995,
+    -0.07290361065612412
+   ],
+   [
+    -0.5575652747317816,
+    -0.17514492780570154,
+    0.16867286879658805
+   ],
+   [
+    -1.259541935799866,
+    -0.02012920029135429,
+    -0.21814762759887443
+   ],
+   [
+    6.477828852255558,
+    5.583804105495667,
+    -0.714168569661269
+   ],
+   [
+    0.6267555490718664,
+    0.7798372232283634,
+    -0.48761071895507757
+   ],
+   [
+    -2.4695761046886067,
+    -1.4874638793449706,
+    0.3598536508682811
+   ],
+   [
+    -1.4180290244814988,
+    0.44517174198506676,
+    -0.29623399679896656
+   ],
+   [
+    -1.2296000087476244,
+    -0.6031819615906694,
+    -0.0533899356188905
+   ],
+   [
+    0.17677886402736523,
+    -0.12126816645215081,
+    0.0055173665687492015
+   ],
+   [
+    1.3465377174670627,
+    0.12955652889864275,
+    -0.03335581509981427
+   ],
+   [
+    0.44142272801497284,
+    0.2610218230240947,
+    -0.01752510784758929
+   ],
+   [
+    0.05780177620631317,
+    -0.05399650559406697,
+    0.05666205147231139
+   ],
+   [
+    -0.5424673547379035,
+    0.3990907019924407,
+    -0.012318618671245543
+   ],
+   [
+    3.7618740922128784,
+    4.598495523812857,
+    -0.2762937747712962
+   ],
+   [
+    -0.7112495828254332,
+    0.3225844795676713,
+    -0.42117815266318426
+   ],
+   [
+    -2.5455434004439965,
+    -2.316208250717108,
+    0.15068421030694923
+   ],
+   [
+    -1.1560180917071035,
+    0.11835310405202869,
+    -0.5014336929310544
+   ],
+   [
+    -2.0280648209037233,
+    -1.1976306951779783,
+    -0.017972229088656748
+   ],
+   [
+    0.4471887215144004,
+    0.08050665518567197,
+    0.07680246697552519
+   ],
+   [
+    -0.198960229612306,
+    0.042672821111020574,
+    -0.18373176564043175
+   ],
+   [
+    0.6090432318300325,
+    0.5009402766110999,
+    -0.018959329508527002
+   ],
+   [
+    0.14079195447286086,
+    -0.0708220537218265,
+    0.15091627758366943
+   ],
+   [
+    -1.2028169132486806,
+    -0.04183614027890861,
+    -0.2634016559963493
+   ],
+   [
+    0.48991127809673113,
+    0.20619782219838179,
+    0.05735559848732445
+   ],
+   [
+    0.2032114470994361,
+    0.2099939448275555,
+    -0.0011471708758952338
+   ],
+   [
+    -0.43378806403143433,
+    -0.05544901293919181,
+    -0.1182275037871381
+   ],
+   [
+    -0.0542993323088698,
+    -0.00715723857867405,
+    -0.0007226564692573891
+   ],
+   [
+    0.005543857934865381,
+    -0.0048755391291018845,
+    -0.0302653023950052
+   ],
+   [
+    -0.0781235558574809,
+    -0.1464074509185649,
+    -0.26157385054672544
+   ],
+   [
+    -0.04126656803940442,
+    -0.034164777140919644,
+    0.0007119393358756958
+   ],
+   [
+    -0.020555449934710646,
+    0.013999553125958209,
+    -0.015347033729668773
+   ],
+   [
+    0.021268195151819668,
+    0.02009763062136036,
+    0.01222345419108052
+   ],
+   [
+    -0.8054483897663745,
+    0.29960494891552514,
+    -0.019789683312250814
+   ]
+  ],
+  "note": "cubic catch model (experiments/flip/catchmap2.py): inputs lean, a, a_rate, S_td, D (along); outputs S, lean, a at liftoff"
+ }
+}
