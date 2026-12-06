@@ -12,7 +12,8 @@ which lets the robot do a back flip from hopping in place.
 
 ![Simulated back flip from hopping, half speed](media/hopper_flip.gif)
 
-**Videos:** *(YouTube links to be added)*
+**Video:** [Back flip and hopping on YouTube](https://youtu.be/JGoSTKXedek) (42 s, with the flip at 1/4
+speed and a slow-motion section showing how the string pumps each hop)  
 **Paper:** [paper/hopper_paper.pdf](paper/hopper_paper.pdf), *A Bow-Leg Hopper: Models, Controllers and
 Simulation, with a Back-Flipping Variant* (draft, December 2026)
 
