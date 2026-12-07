@@ -46,6 +46,14 @@ Simulation, with a Back-Flipping Variant* (draft, December 2026)
 
 None of this has been built yet.
 
+## Collaborate
+
+I would like to work with engineers who want to help design this machine, and the others on my
+[faculty page](https://jebobrow.eng.uci.edu/#shop), as open-source robots. Collaborators would be full
+co-authors on the papers and designs, and since the designs are open, anyone is free to build the
+robots or sell kits. If you have a strong background in dynamics and control and this interests you,
+email me at [jebobrow@uci.edu](mailto:jebobrow@uci.edu). You can be anywhere in the world.
+
 ## Repository layout
 
 ```
